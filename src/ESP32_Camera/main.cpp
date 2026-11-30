@@ -1,0 +1,59 @@
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include "CameraManager.h"
+#include "CameraStreamServer.h"
+
+const char* ssid = "ApoIphone";
+const char* password = "11111111";
+
+CameraManager camera;
+CameraStreamServer streamServer;
+
+void setup() {
+    Serial.begin(115200);
+    delay(2000);
+
+    Serial.println("\n[1] ESP32 STARTED");
+
+    Serial.println("[2] Initializing camera...");
+    if (!camera.begin()) {
+        Serial.println("[ERROR] Camera initialization failed!");
+        return;
+    }
+    Serial.println("[OK] Camera initialized!");
+
+    Serial.println("[3] Starting Wi-Fi...");
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(ssid, password);
+
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 30) {
+        delay(1000);
+        Serial.printf("Wi-Fi status: %d\n", WiFi.status());
+        attempts++;
+    }
+
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("[ERROR] Wi-Fi connection failed!");
+        return;
+    }
+
+    Serial.println("[OK] Wi-Fi connected!");
+    Serial.println(WiFi.localIP());
+    Serial.printf("Wi-Fi RSSI: %d dBm\n", WiFi.RSSI());
+
+    Serial.println("[4] Starting streaming server...");
+    if (!streamServer.begin(camera)) {
+        Serial.println("[ERROR] Streaming server failed!");
+        return;
+    }
+
+    Serial.println("[OK] STREAMING READY!");
+}
+
+void loop() {
+    delay(100);
+}
