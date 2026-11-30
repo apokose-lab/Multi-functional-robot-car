@@ -413,6 +413,30 @@ void printChannelReading(const char* tag, const UltrasonicChannel& channel)
     Serial.print(")");
 }
 
+const char* armStateToString(ArmState state)
+{
+    switch (state)
+    {
+        case ArmState::IDLE:     return "IDLE";
+        case ArmState::BUSY:     return "BUSY";
+        case ArmState::HOLDING:  return "HOLDING";
+        case ArmState::DEPLOYED: return "DEPLOYED";
+        default:                 return "UNKNOWN";
+    }
+}
+
+const char* armErrorToString(ArmError err)
+{
+    switch (err)
+    {
+        case ArmError::NONE:           return "OK";
+        case ArmError::IK_UNREACHABLE: return "IK_UNREACHABLE";
+        case ArmError::INVALID_PARAM:  return "INVALID_PARAM";
+        case ArmError::BUSY_REJECTED:  return "BUSY_REJECTED";
+        default:                       return "UNKNOWN";
+    }
+}
+
 void printDebugStatus(unsigned long now)
 {
     static unsigned long lastPrintAt = 0;
@@ -428,7 +452,13 @@ void printDebugStatus(unsigned long now)
     printChannelReading("L", ultrasonicChannels[US_LEFT]);
     Serial.print(" | ");
     printChannelReading("R", ultrasonicChannels[US_RIGHT]);
-    Serial.printf(" | Driver=%s", robot.isDriverAlive() ? "OK" : "NO_REPLY");
+    Serial.printf(" | Driver=%s | Arm=%s",
+                  robot.isDriverAlive() ? "OK" : "NO_REPLY",
+                  armStateToString(robot.getArmState()));
+    if (robot.getArmError() != ArmError::NONE)
+    {
+        Serial.printf("(%s)", armErrorToString(robot.getArmError()));
+    }
 
     if (currentState == RobotState::STARTUP_WAIT)
     {
@@ -444,6 +474,154 @@ void printDebugStatus(unsigned long now)
     }
 
     Serial.println();
+}
+
+// Non-blocking Serial Monitor parser for emergency drive stop/resume and robotic arm test commands.
+// Send commands terminated by newline ('\n'):
+//   Drive:  x / d = stop,  r = resume
+//   Arm:    pick <dist_cm> [height_cm],  drop <dist_cm> [height_cm],
+//           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
+void handleSerialCommands(unsigned long now)
+{
+    static char lineBuf[64];
+    static uint8_t lineLen = 0;
+
+    while (Serial.available() > 0)
+    {
+        const char c = static_cast<char>(Serial.read());
+        if (c == '\r') continue;
+
+        if (c == '\n')
+        {
+            lineBuf[lineLen] = '\0';
+            lineLen = 0;
+
+            String input(lineBuf);
+            input.trim();
+            input.toLowerCase();
+            if (input.length() == 0) continue;
+
+            if (input == "x" || input == "d")
+            {
+                robot.stop();
+                currentState = RobotState::MANUAL_STOP;
+                Serial.println(">>> EMERGENCY STOP (send 'r' to resume)");
+            }
+            else if (input == "r" && currentState == RobotState::MANUAL_STOP)
+            {
+                resetUltrasonicFilters();
+                stateStartedAt = now;
+                clearSinceMs = 0;
+                currentState = RobotState::STARTUP_WAIT;
+                Serial.println(">>> RESUMING IN 3 SECONDS...");
+            }
+            else if (input.startsWith("pick ") || input.startsWith("drop "))
+            {
+                const bool isPick = input.startsWith("pick ");
+                String args = input.substring(5);
+                args.trim();
+
+                float distCm = 0.0f;
+                float heightCm = -1.0f;
+                const int sp = args.indexOf(' ');
+                if (sp == -1)
+                {
+                    distCm = args.toFloat();
+                }
+                else
+                {
+                    distCm = args.substring(0, sp).toFloat();
+                    heightCm = args.substring(sp + 1).toFloat();
+                }
+
+                // Pause autonomous driving while bench-testing the arm via Serial
+                robot.stop();
+                currentState = RobotState::MANUAL_STOP;
+
+                if (isPick)
+                {
+                    if (heightCm > 0.0f)
+                    {
+                        robot.armPickAt(distCm, heightCm);
+                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm, height=%.1fcm\n",
+                                      static_cast<double>(distCm), static_cast<double>(heightCm));
+                    }
+                    else
+                    {
+                        robot.armPick(distCm);
+                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm (default height=3.0cm)\n",
+                                      static_cast<double>(distCm));
+                    }
+                }
+                else
+                {
+                    if (heightCm > 0.0f)
+                    {
+                        robot.armDropAt(distCm, heightCm);
+                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm, height=%.1fcm\n",
+                                      static_cast<double>(distCm), static_cast<double>(heightCm));
+                    }
+                    else
+                    {
+                        robot.armDrop(distCm);
+                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm (default height=3.0cm)\n",
+                                      static_cast<double>(distCm));
+                    }
+                }
+            }
+            else if (input == "ready")
+            {
+                robot.stop();
+                currentState = RobotState::MANUAL_STOP;
+                robot.armReady();
+                Serial.println(">>> ARM READY sent");
+            }
+            else if (input == "park")
+            {
+                robot.armPark();
+                Serial.println(">>> ARM PARK sent");
+            }
+            else if (input == "open")
+            {
+                robot.armOpenGripper();
+                Serial.println(">>> ARM OPEN GRIPPER sent");
+            }
+            else if (input == "close")
+            {
+                robot.armCloseGripper();
+                Serial.println(">>> ARM CLOSE GRIPPER sent");
+            }
+            else if (input == "stop")
+            {
+                robot.stop();
+                robot.armStop();
+                currentState = RobotState::MANUAL_STOP;
+                Serial.println(">>> DRIVE & ARM STOP sent");
+            }
+            else if (input == "off")
+            {
+                robot.armRelax();
+                Serial.println(">>> ARM RELAX ALL (0% PWM) sent");
+            }
+            else if (input.indexOf(':') != -1)
+            {
+                const int sep = input.indexOf(':');
+                const int id = input.substring(0, sep).toInt();
+                const float angle = input.substring(sep + 1).toFloat();
+                if (id >= 1 && id <= 4)
+                {
+                    robot.stop();
+                    currentState = RobotState::MANUAL_STOP;
+                    robot.armMoveJoint(static_cast<uint8_t>(id), angle);
+                    Serial.printf(">>> ARM MOVE J%d -> %.1f deg\n", id, static_cast<double>(angle));
+                }
+            }
+        }
+        else if (lineLen < sizeof(lineBuf) - 1)
+        {
+            lineBuf[lineLen++] = c;
+        }
+    }
 }
 
 // =============================================================================
@@ -500,7 +678,8 @@ void setup()
                   static_cast<double>(OBSTACLE_CLEAR_CM),
                   static_cast<double>(SIDE_CLEAR_CM),
                   static_cast<double>(OBSTACLE_WAIT_MS) / 1000.0);
-    Serial.println("Auto-starting in 3s. Optional Serial: 'x' or 'd' = stop, 'r' = resume.");
+    Serial.println("Auto-starting in 3s. Optional Serial: 'x'/'d'=stop, 'r'=resume.");
+    Serial.println("Arm Serial Test: 'pick <cm> [h]', 'drop <cm> [h]', 'ready', 'park', 'open', 'close', 'off', '1:90'");
     Serial.println("============================================================");
 }
 
@@ -530,24 +709,10 @@ void loop()
 
     // -------------------------------------------------------------------------
     // STEP 3: OPTIONAL SERIAL MONITOR COMMANDS (WHEN USB IS CONNECTED)
-    // - Send 'x' or 'd' at any time for an immediate emergency stop.
-    // - Send 'r' while in MANUAL_STOP to restart the 3-second startup sequence.
+    // - Drive: 'x' or 'd' = stop, 'r' = resume
+    // - Arm:   'pick <dist> [h]', 'drop <dist> [h]', 'ready', 'park', 'open', 'close', 'stop', 'off', '<1..4>:<deg>'
     // -------------------------------------------------------------------------
-    const int key = Serial.read();
-    if (key == 'x' || key == 'd')
-    {
-        robot.stop();
-        currentState = RobotState::MANUAL_STOP;
-        Serial.println(">>> EMERGENCY STOP (send 'r' to resume)");
-    }
-    else if (key == 'r' && currentState == RobotState::MANUAL_STOP)
-    {
-        resetUltrasonicFilters();
-        stateStartedAt = now;
-        clearSinceMs = 0;
-        currentState = RobotState::STARTUP_WAIT;
-        Serial.println(">>> RESUMING IN 3 SECONDS...");
-    }
+    handleSerialCommands(now);
 
     // Read the median-filtered front clearance (cm)
     const float frontCm = getFilteredDistanceCm(US_FRONT);

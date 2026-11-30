@@ -274,3 +274,59 @@ ControlPacket MecanumKinematics::buildControlPacket(int16_t vx, int16_t vy, int1
     pkt.checksum   = calculateChecksum(pkt);
     return pkt;
 }
+
+void MecanumKinematics::sendArmCommand(ArmCommandType cmd, uint8_t jointId, float param1, float param2) {
+    if (serial_ == nullptr) {
+        return;
+    }
+    ArmCommandPacket pkt;
+    pkt.cmd      = static_cast<uint8_t>(cmd);
+    pkt.joint_id = jointId;
+    pkt.param1   = param1;
+    pkt.param2   = param2;
+    sendPacket(*serial_, pkt);
+}
+
+void MecanumKinematics::armPick(float distanceCm) {
+    sendArmCommand(ArmCommandType::PICK, 0, distanceCm, -1.0f);
+}
+
+void MecanumKinematics::armPickAt(float distanceCm, float heightCm) {
+    sendArmCommand(ArmCommandType::PICK, 0, distanceCm, heightCm);
+}
+
+void MecanumKinematics::armDrop(float distanceCm) {
+    sendArmCommand(ArmCommandType::DROP, 0, distanceCm, -1.0f);
+}
+
+void MecanumKinematics::armDropAt(float distanceCm, float heightCm) {
+    sendArmCommand(ArmCommandType::DROP, 0, distanceCm, heightCm);
+}
+
+void MecanumKinematics::armReady() {
+    sendArmCommand(ArmCommandType::READY);
+}
+
+void MecanumKinematics::armPark() {
+    sendArmCommand(ArmCommandType::PARK);
+}
+
+void MecanumKinematics::armOpenGripper() {
+    sendArmCommand(ArmCommandType::OPEN_GRIPPER);
+}
+
+void MecanumKinematics::armCloseGripper() {
+    sendArmCommand(ArmCommandType::CLOSE_GRIPPER);
+}
+
+void MecanumKinematics::armMoveJoint(uint8_t jointId, float angleDeg) {
+    sendArmCommand(ArmCommandType::MOVE_JOINT, jointId, angleDeg, 0.0f);
+}
+
+void MecanumKinematics::armStop() {
+    sendArmCommand(ArmCommandType::STOP);
+}
+
+void MecanumKinematics::armRelax() {
+    sendArmCommand(ArmCommandType::RELAX_ALL);
+}

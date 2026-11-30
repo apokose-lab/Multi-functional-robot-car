@@ -16,8 +16,10 @@ namespace {
     };
 
     // Quadrature encoder Phase A and Phase B GPIO assignments
-    const uint8_t ENC_A[MotorPID::NUM_MOTORS] = {4, 6, 18, 26}; // Phase A pins for M1..M4
-    const uint8_t ENC_B[MotorPID::NUM_MOTORS] = {5, 7, 19, 27}; // Phase B pins for M1..M4
+    // Note: M1 encoder moved from GP4/GP5 -> GP28/GP29 (Maker Port, digital ISR only, no PWM slice conflict)
+    //       so onboard 5V Servo Ports 1..5 (GP0..GP4) remain completely free for the 5 robotic arm servos.
+    const uint8_t ENC_A[MotorPID::NUM_MOTORS] = {28, 6, 18, 26}; // Phase A pins for M1..M4
+    const uint8_t ENC_B[MotorPID::NUM_MOTORS] = {29, 7, 19, 27}; // Phase B pins for M1..M4
 
     // Hardware polarity multipliers (+1 or -1) to align physical rotation with logical forward motion
     const int8_t MOTOR_DIR[MotorPID::NUM_MOTORS] = {1, 1, 1, 1};
