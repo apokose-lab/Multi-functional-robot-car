@@ -213,7 +213,7 @@ public:
             scanStartMs_ = now;
         }
 
-        if (sync_ && pt.distanceMm > 0.0f && count_ < MAX_SCAN_POINTS)
+        if (sync_ && pt.distanceMm > 0.0f && pt.quality >= 6 && count_ < MAX_SCAN_POINTS)
         {
             const uint32_t aQ6 = static_cast<uint32_t>(std::lround(pt.angleDeg * 64.0f)) % (360u * 64u);
             const float clampedMm = pt.distanceMm > 16000.0f ? 16000.0f : pt.distanceMm;
@@ -259,6 +259,7 @@ public:
             udp_.beginPacket(peerIp_, peerPort_);
             udp_.write(packetBuf, sizeof(hdr) + payloadBytes);
             udp_.endPacket();
+            if (c + 1 < totalChunks) delayMicroseconds(250);
         }
     }
 
