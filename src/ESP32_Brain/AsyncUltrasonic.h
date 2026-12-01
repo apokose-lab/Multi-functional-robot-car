@@ -1,26 +1,28 @@
 #pragma once
 
 #include <Arduino.h>
-#include <cstdint>
 #include <algorithm>
+#include <cstdint>
 
 /**
  * @file AsyncUltrasonic.h
  * @brief High-reliability hardware-interrupt HC-SR04 ultrasonic array for ESP32-S3.
  *
  * Key engineering features:
- *  1. Priority Front schedule (Front -> Left -> Front -> Right) for 2x faster front obstacle response (~76 ms).
- *  2. Full 25 ms hardware echo window + INPUT_PULLDOWN + active-channel ISR gating (eliminates crosstalk & EMI).
- *  3. Ultra-close bumper guard: echoes < 25 mm report 0 mm (BLOCKED), NEVER open space!
- *  4. Fast-attack / anti-spike filter: reacts immediately on 2nd close reading without 3-sample median lag.
+ *  1. Priority Front schedule (Front -> Left -> Front -> Right) with adaptive post-echo ring-down (~18 ms),
+ *     updating Front every ~48-55 ms (~18-20 Hz) inside 1.5 m without crosstalk.
+ *  2. 42 ms hardware echo window (> 38 ms HC-SR04 no-echo pulse) so open corridors and specular glass
+ *     cleanly report OPEN_SPACE_MM (2000 mm) and never lock up as stale / 0 mm.
+ *  3. Ultra-close bumper guard: echoes < 25 mm report 0 mm (BLOCKED), NEVER open space.
+ *  4. Fast-attack / anti-spike filter: reacts immediately on bumper contact or 2nd close reading.
  */
 class AsyncUltrasonicArray
 {
 public:
     static constexpr uint8_t COUNT = 3;
     static constexpr float OPEN_SPACE_MM = 2000.0f;
-    static constexpr unsigned long PING_INTERVAL_MS = 38;    // 38 ms spacing -> Front sampled every ~76 ms!
-    static constexpr uint32_t ECHO_WINDOW_US        = 25000; // Full 25 ms HC-SR04 echo window (~4.2 m)
+    static constexpr unsigned long POST_ECHO_SETTLE_MS = 18; // Acoustic ring-down between channels
+    static constexpr uint32_t ECHO_WINDOW_US           = 42000; // > 38 ms HC-SR04 hardware no-echo pulse
 
     struct Channel
     {
@@ -35,8 +37,7 @@ public:
         float samplesMm[3]{OPEN_SPACE_MM, OPEN_SPACE_MM, OPEN_SPACE_MM};
         uint8_t sampleIdx = 0;
         uint8_t sampleCount = 0;
-        uint32_t lastSampleMs = 0;
-        bool newSample = false;
+        uint8_t stuckHighCount = 0;
         float filteredMm = OPEN_SPACE_MM;
         float lastRawMm = OPEN_SPACE_MM;
     };
@@ -52,23 +53,6 @@ public:
     float clearanceMm(uint8_t idx) const
     {
         return idx < COUNT ? channels_[idx].filteredMm : OPEN_SPACE_MM;
-    }
-
-    // A timeout with ECHO low completes a cycle. A stuck pin or rejected edge does not.
-    float motionGapMm(uint8_t idx, uint32_t now) const
-    {
-        const auto& ch = channels_[idx];
-        if (!ch.sampleCount || now - ch.lastSampleMs > 350) return 0.0f;
-        // Hold the closest of the last three cycles across intermittent reflections.
-        return std::min(ch.samplesMm[0], std::min(ch.samplesMm[1], ch.samplesMm[2]));
-    }
-
-    uint16_t takeObservation(uint8_t idx)
-    {
-        auto& ch = channels_[idx];
-        if (!ch.newSample) return UINT16_MAX;
-        ch.newSample = false;
-        return static_cast<uint16_t>(ch.lastRawMm + 0.5f);
     }
 
 private:
@@ -94,6 +78,7 @@ private:
     static constexpr uint8_t SCHEDULE[4] = {0, 1, 0, 2};
     uint8_t schedPos_ = 0;
     volatile uint8_t activeIdx_ = 255;
-    unsigned long lastTriggerMs_ = 0;
+    unsigned long lastFinishMs_ = 0;
+    unsigned long lastStuckCheckMs_ = 0;
     uint32_t triggerSentUs_ = 0;
 };

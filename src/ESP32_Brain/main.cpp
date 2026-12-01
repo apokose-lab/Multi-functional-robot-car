@@ -262,16 +262,15 @@ static DirectionalClearances buildClearances(unsigned long now)
         c.spinMm  = latestLidarSectors.spinMm;
     }
 
-    // Refresh the clock after sensor updates (an echo may have finished this millisecond).
-    const uint32_t sampleNow = millis();
-    const float front = ultrasonics.motionGapMm(0, sampleNow);
-    const float left = ultrasonics.motionGapMm(1, sampleNow);
-    const float right = ultrasonics.motionGapMm(2, sampleNow);
-    c.frontMm = std::min(c.frontMm, front);
-    c.leftMm = std::min(c.leftMm, left);
-    c.rightMm = std::min(c.rightMm, right);
-    c.spinMm = std::min(c.spinMm, sonarSpinGap(front, left, right,
-                        DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
+    // Fuse 3 non-blocking ultrasonic sensors continuously (OPEN_SPACE_MM = 2000 mm)
+    const float usF = ultrasonics.clearanceMm(0);
+    const float usL = ultrasonics.clearanceMm(1);
+    const float usR = ultrasonics.clearanceMm(2);
+    c.frontMm = std::min(c.frontMm, usF);
+    c.leftMm  = std::min(c.leftMm, usL);
+    c.rightMm = std::min(c.rightMm, usR);
+    c.spinMm  = std::min(c.spinMm, sonarSpinGap(
+        usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
     return c;
 }
 
@@ -283,14 +282,25 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
 {
     applyProximitySlowdown(vx, vy, c, closeApproach);
     const uint8_t bits = evaluateDirectionalSafety(vx, vy, omega, c, closeApproach);
-    const bool bx = bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK);
-    const bool by = bits & (SAFETY_BLOCK_LEFT | SAFETY_BLOCK_RIGHT);
-    // Also cut residual slew when the PC has already withdrawn the turn request.
-    const bool bs = c.spinMm <= 45.0f;
+    const bool bx = (bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
+    const bool by = (bits & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) != 0;
+    const bool bs = (bits & SAFETY_BLOCK_SPIN) != 0;
+
     if (bx) vx = 0;
     if (by) vy = 0;
-    if (bs) omega = 0;
-    wheels.brakeBlockedAxes(bx, by, bs);
+    if (bs)
+    {
+        omega = 0;
+        // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning!
+        if (vx == 0 && vy == 0)
+        {
+            if (c.frontMm <= 60.0f && c.backMm > 220.0f)       vx = -65;
+            else if (c.backMm <= 60.0f && c.frontMm > 220.0f)  vx =  65;
+            else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)  vy = -68;
+            else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)  vy =  68;
+        }
+    }
+    wheels.brakeBlockedAxes(bx && vx == 0, by && vy == 0, bs);
     return bits;
 }
 
@@ -434,12 +444,14 @@ void loop()
     else if (currentMode == MODE_LOCAL_DEMO)
     {
         int16_t vx = 0, vy = 0, omega = 0;
-        if (clearances.frontMm > 350.0f)
+        if (clearances.frontMm > 220.0f)
         {
             vx = 100;
             if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vy = -55;
             else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vy = 55;
         }
+        else if (std::max(clearances.leftMm, clearances.rightMm) > 320.0f)
+            vy = clearances.leftMm >= clearances.rightMm ? 72 : -72;
         else
             omega = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
         safetyFlags = guardMotion(vx, vy, omega, clearances, false);
@@ -472,10 +484,8 @@ void loop()
         }
         for (int i = 0; i < 3; ++i)
         {
-            const uint16_t event = ultrasonics.takeObservation(i);
             const float u = ultrasonics.clearanceMm(i);
-            tel.usMm[i] = netLink.sonarEventsRequested() ? event :
-                static_cast<uint16_t>(constrain(std::lround(u), 0L, 9999L));
+            tel.usMm[i] = static_cast<uint16_t>(constrain(std::lround(u), 0L, 2000L));
         }
         tel.lidarSectorMm[0] = static_cast<uint16_t>(constrain(std::lround(clearances.frontMm), 0L, 9999L));
         tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm),  0L, 9999L));
@@ -484,7 +494,6 @@ void loop()
         tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm),  0L, 9999L));
         tel.lidarHz10 = lidarHz10;
         tel.armStatus = armStatus;
-        if (netLink.sonarEventsRequested()) tel.version = 3;
         netLink.sendTelemetry(tel);
     }
 
