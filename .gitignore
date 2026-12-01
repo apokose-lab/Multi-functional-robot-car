@@ -7,4 +7,6 @@
 ESP32_Brain/.pio/
 Arduino_Motor/.pio/
 **/.vscode/
+.idea/
+cmake-build-*/
 compile_commands.json

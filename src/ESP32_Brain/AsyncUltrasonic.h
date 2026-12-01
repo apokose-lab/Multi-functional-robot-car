@@ -147,28 +147,13 @@ private:
         else ch.filteredMm = median3(ch.samplesMm[0], ch.samplesMm[1], ch.samplesMm[2]);
     }
 
-    void IRAM_ATTR handleEdge(uint8_t idx)
-    {
-        Channel& ch = channels_[idx];
-        const uint32_t t = micros();
-        if (digitalRead(ch.echoPin) == HIGH)
-        {
-            ch.riseUs = t;
-            ch.waitingFall = true;
-        }
-        else if (ch.waitingFall)
-        {
-            ch.pulseUs = t - ch.riseUs;
-            ch.waitingFall = false;
-            ch.echoDone = true;
-        }
-    }
+    void handleEdge(uint8_t idx);
 
-    static void IRAM_ATTR isr0() { if (s_instance) s_instance->handleEdge(0); }
-    static void IRAM_ATTR isr1() { if (s_instance) s_instance->handleEdge(1); }
-    static void IRAM_ATTR isr2() { if (s_instance) s_instance->handleEdge(2); }
+    static void isr0();
+    static void isr1();
+    static void isr2();
 
-    inline static AsyncUltrasonicArray* s_instance = nullptr;
+    static AsyncUltrasonicArray* s_instance;
     Channel channels_[COUNT];
     uint8_t nextIdx_ = 0;
     uint8_t activeIdx_ = 255;
