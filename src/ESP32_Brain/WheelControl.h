@@ -239,6 +239,32 @@ public:
 
     PidControlMode mode() const { return mode_; }
 
+    void sendArmCommand(ArmCommandType cmd, uint8_t jointId = 0, float param1 = 0.0f, float param2 = 0.0f)
+    {
+        if (serial_ == nullptr) return;
+        ArmCommandPacket pkt{};
+        pkt.cmd = static_cast<uint8_t>(cmd);
+        pkt.joint_id = jointId;
+        pkt.param1 = param1;
+        pkt.param2 = param2;
+        sendPacket(*serial_, pkt);
+    }
+
+    void armPick(float distCm) { sendArmCommand(ArmCommandType::PICK, 0, distCm, -1.0f); }
+    void armPickAt(float distCm, float heightCm) { sendArmCommand(ArmCommandType::PICK, 0, distCm, heightCm); }
+    void armDrop(float distCm) { sendArmCommand(ArmCommandType::DROP, 0, distCm, -1.0f); }
+    void armDropAt(float distCm, float heightCm) { sendArmCommand(ArmCommandType::DROP, 0, distCm, heightCm); }
+    void armReady() { sendArmCommand(ArmCommandType::READY); }
+    void armPark() { sendArmCommand(ArmCommandType::PARK); }
+    void armOpenGripper() { sendArmCommand(ArmCommandType::OPEN_GRIPPER); }
+    void armCloseGripper() { sendArmCommand(ArmCommandType::CLOSE_GRIPPER); }
+    void armMoveJoint(uint8_t jointId, float angleDeg) { sendArmCommand(ArmCommandType::MOVE_JOINT, jointId, angleDeg, 0.0f); }
+    void armStop() { sendArmCommand(ArmCommandType::STOP); }
+    void armRelax() { sendArmCommand(ArmCommandType::RELAX_ALL); }
+
+    ArmState getArmState() const { return static_cast<ArmState>(feedback_.arm_state); }
+    ArmError getArmError() const { return static_cast<ArmError>(feedback_.arm_error); }
+
 private:
     static float slewStep(float current, float target, float accelStep, float decelStep)
     {

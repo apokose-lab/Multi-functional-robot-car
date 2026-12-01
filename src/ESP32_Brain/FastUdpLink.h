@@ -41,7 +41,7 @@ struct NetCommandPacket
     uint8_t  pidMode = 0;
     uint8_t  flags = 0;
     int16_t  lidarOffsetDeg10 = 0;
-    uint8_t  armAction = 0; // 0=NONE, 1=PICK_UP, 2=UNLOAD, 3=HOME
+    uint8_t  armAction = 0; // 0=CLEAR, 1=PICK(vx=distMm,vy=hMm), 2=DROP(vx=distMm), 3=PARK, 4=OPEN, 5=CLOSE, 6=READY, 7=RELAX
     uint8_t  checksum = 0;
 };
 
@@ -158,7 +158,6 @@ public:
                         reinterpret_cast<const uint8_t*>(&candidate), sizeof(candidate) - 1);
                     if (candidate.checksum == expected)
                     {
-                        sonarEvents_ = (candidate.flags & 8) != 0;
                         peerIp_ = udp_.remoteIP();
                         peerPort_ = udp_.remotePort();
                         hasPeer_ = true;
@@ -181,8 +180,6 @@ public:
         }
         return gotValid;
     }
-
-    bool sonarEventsRequested() const { return sonarEvents_; }
 
     void sendTelemetry(NetTelemetryPacket& pkt)
     {
@@ -216,7 +213,7 @@ public:
             scanStartMs_ = now;
         }
 
-        if (sync_ && pt.distanceMm > 0.0f && count_ < MAX_SCAN_POINTS)
+        if (sync_ && pt.distanceMm > 0.0f && pt.quality >= 6 && count_ < MAX_SCAN_POINTS)
         {
             const uint32_t aQ6 = static_cast<uint32_t>(std::lround(pt.angleDeg * 64.0f)) % (360u * 64u);
             const float clampedMm = pt.distanceMm > 16000.0f ? 16000.0f : pt.distanceMm;
@@ -262,6 +259,7 @@ public:
             udp_.beginPacket(peerIp_, peerPort_);
             udp_.write(packetBuf, sizeof(hdr) + payloadBytes);
             udp_.endPacket();
+            if (c + 1 < totalChunks) delayMicroseconds(250);
         }
     }
 
@@ -294,7 +292,6 @@ public:
 
 private:
     WiFiUDP udp_;
-    bool sonarEvents_ = false;
     bool udpStarted_ = false;
     bool everConnectedSta_ = false;
     bool apFallbackStarted_ = false;

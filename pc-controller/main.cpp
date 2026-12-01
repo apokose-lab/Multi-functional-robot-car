@@ -1,0 +1,711 @@
+#include "CoreSlamNav.h"
+#include "RoomMissionAndSim.h"
+#include "UdpAndWebServer.h"
+#include "DashboardHtml.h"
+namespace rc { int runGlassPassageTest(); }
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace rc;
+
+namespace
+{
+
+struct SystemRuntime
+{
+    std::mutex mtx;
+    bool simMode = true; // Starts in built-in Room Simulator for instant 1-click testing!
+    uint8_t pidMode = 0; // 0 = Smooth Open-Loop PWM (prevents battery brownout when encoders are unplugged!)
+    double lidarOffsetDeg = 0.0;
+
+    FastSlam2D slam;
+    HolonomicNavigator navigator;
+    RoomCoverageMission mission;
+    VirtualRoomSimulator simulator;
+    MotionTuning tuning{};
+
+    std::vector<Vec2> latestScanWorld;
+    std::vector<Vec2> activePath;
+    DriveCmd latestCmd{};
+    bool mappedTurnBlocked = false;
+
+    EspLiveStatus simTelemetry{};
+    double lastLocatedSec = -1.0;
+    double currentTimeSec = 0.0;
+
+    // Hardware arm UDP handshake tracking (real robot mode)
+    uint32_t hwArmTaskId = 0;
+    bool hwArmSawBusy = false;
+    double hwArmSentAtSec = -100.0;
+    double hwArmLastRetrySec = -100.0;
+};
+
+std::string encodeMapRle(const FastSlam2D& slam, const RoomCoverageMission& mission,
+                         int& outC0, int& outR0, int& outW, int& outH)
+{
+    int minC, minR, maxC, maxR;
+    slam.observedBounds(minC, minR, maxC, maxR);
+    outC0 = std::max(0, minC - 2);
+    outR0 = std::max(0, minR - 2);
+    const int c1 = std::min(FastSlam2D::GRID_SIZE - 1, maxC + 2);
+    const int r1 = std::min(FastSlam2D::GRID_SIZE - 1, maxR + 2);
+    outW = std::max(1, c1 - outC0 + 1);
+    outH = std::max(1, r1 - outR0 + 1);
+
+    std::string rle;
+    rle.reserve(4096);
+    char curChar = 0;
+    int runLen = 0;
+
+    auto flushRun = [&]() {
+        if (runLen <= 0) return;
+        rle.push_back(curChar);
+        if (runLen > 1) rle += std::to_string(runLen);
+    };
+
+    for (int r = outR0; r <= r1; ++r)
+    {
+        for (int c = outC0; c <= c1; ++c)
+        {
+            const GridCell cell{c, r};
+            char st = slam.cellState(cell);
+            if (st == '#' && slam.isUltrasonicObstacle(cell))
+            {
+                st = 'U'; // Low obstacle detected by HC-SR04 ultrasonics (invisible to LiDAR)!
+            }
+            else if (st == '.' && mission.isCellInspected(cell))
+            {
+                st = ','; // Free AND camera-inspected!
+            }
+            if (runLen == 0)
+            {
+                curChar = st;
+                runLen = 1;
+            }
+            else if (st == curChar)
+            {
+                ++runLen;
+            }
+            else
+            {
+                flushRun();
+                curChar = st;
+                runLen = 1;
+            }
+        }
+    }
+    flushRun();
+    return rle;
+}
+
+int runHeadlessSelfTest()
+{
+    std::cout << "[SELF-TEST] Running full Room SLAM + Rear-Wall Escape + Low-Obstacle Ultrasonic Fusion + Paper Pickup..." << std::endl;
+    FastSlam2D slam;
+    HolonomicNavigator nav;
+    RoomCoverageMission mission;
+    VirtualRoomSimulator sim;
+    MotionTuning tuning{};
+    tuning.cruiseSpeedPwm = 195;
+    tuning.maxTurnPwm = 165;
+
+    mission.setAutoSimulateArm(true);
+    mission.startCleanRoomMission();
+
+    constexpr double dt = 0.025; // 40 Hz control loop
+    bool escapedRearWall = false;
+    int maxSteps = 12000; // Up to 300 simulated seconds
+
+    for (int step = 0; step < maxSteps; ++step)
+    {
+        if (step > 0 && step % 2000 == 0)
+        {
+            std::cout << "  [step " << step << "] stage=" << stageCodeStr(mission.stage())
+                      << " cov=" << std::fixed << std::setprecision(1) << mission.coveragePercent()
+                      << "% papers=" << mission.collectedCount()
+                      << " pose=(" << std::lround(slam.pose().x) << "," << std::lround(slam.pose().y) << ")" << std::endl;
+        }
+        const double nowSec = step * dt;
+        int16_t rpm[4]{};
+        uint16_t us[3]{};
+        std::vector<RawLidarSample> scan;
+
+        const auto mStep = mission.update(slam, nav, slam.pose(), tuning, nowSec);
+        const bool gotScan = sim.step(mStep.drive, dt, rpm, us, scan);
+        slam.integrateWheelOdometry(rpm, dt);
+        slam.integrateUltrasonicObstacles(slam.pose(), us);
+
+        if (gotScan)
+        {
+            slam.processScan(scan, 0.0);
+            const auto visible = sim.detectVisiblePapers(mission.cameraConfig());
+            for (const auto& v : visible)
+            {
+                mission.reportPaperRelative(slam.pose(), v.forwardMm, v.leftMm, 0.95);
+            }
+        }
+
+        if (mission.stage() == MissionStage::WAITING_ARM_PICKUP)
+        {
+            const auto task = mission.currentArmTask();
+            const Pose2D p = sim.truePose();
+            const Vec2 grabWorld{
+                p.x + std::cos(p.yaw) * task.targetForwardMm - std::sin(p.yaw) * task.targetLeftMm,
+                p.y + std::sin(p.yaw) * task.targetForwardMm + std::cos(p.yaw) * task.targetLeftMm
+            };
+            sim.notifyPickupAt(grabWorld);
+        }
+
+        if (sim.truePose().x > 300.0)
+        {
+            escapedRearWall = true;
+        }
+
+        if (mission.stage() == MissionStage::MISSION_COMPLETE)
+        {
+            std::cout << "[SELF-TEST] PASS in " << std::fixed << std::setprecision(1) << nowSec
+                      << "s! Escaped rear wall=" << (escapedRearWall ? "YES" : "NO")
+                      << ", Coverage=" << mission.coveragePercent() << "%"
+                      << ", Papers collected=" << mission.collectedCount() << "\n";
+            return (escapedRearWall && mission.collectedCount() >= 4) ? 0 : 1;
+        }
+    }
+
+    std::cerr << "[SELF-TEST] Timed out at stage=" << stageCodeStr(mission.stage())
+              << " coverage=" << mission.coveragePercent()
+              << "% collected=" << mission.collectedCount() << "\n";
+    return 1;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    bool openBrowser = true;
+    uint16_t httpPort = 8080;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--glass-test") return runGlassPassageTest();
+        if (arg == "--headless-test")
+        {
+            return runHeadlessSelfTest();
+        }
+        if (arg == "--no-browser")
+        {
+            openBrowser = false;
+        }
+        if (arg == "--port" && i + 1 < argc)
+        {
+            httpPort = static_cast<uint16_t>(std::atoi(argv[++i]));
+        }
+    }
+
+    SystemRuntime rt;
+    EspUdpClient udp;
+    if (!udp.start())
+    {
+        std::cerr << "Warning: Could not bind UDP client socket.\n";
+    }
+
+    LocalHttpServer web;
+    const bool webOk = web.start(httpPort, [&](const std::string& method,
+                                               const std::string& path,
+                                               const std::string& body,
+                                               std::string& contentType,
+                                               int& status) -> std::string
+    {
+        if (method == "GET" && (path == "/" || path == "/index.html"))
+        {
+            contentType = "text/html; charset=utf-8";
+            return DASHBOARD_HTML;
+        }
+
+        if (method == "GET" && path == "/api/state")
+        {
+            std::lock_guard<std::mutex> lk(rt.mtx);
+            const Pose2D p = rt.slam.pose();
+            const EspLiveStatus esp = rt.simMode ? rt.simTelemetry : udp.status();
+            int c0 = 0, r0 = 0, w = 1, h = 1;
+            const std::string rle = encodeMapRle(rt.slam, rt.mission, c0, r0, w, h);
+
+            std::ostringstream js;
+            js << std::fixed << std::setprecision(2);
+            js << "{\"simMode\":" << (rt.simMode ? "true" : "false")
+               << ",\"stage\":\"" << stageCodeStr(rt.mission.stage()) << "\""
+               << ",\"stageText\":\"" << stageDisplayName(rt.mission.stage()) << "\""
+               << ",\"coverage\":" << rt.mission.coveragePercent()
+               << ",\"collected\":" << rt.mission.collectedCount()
+               << ",\"pose\":{\"x\":" << p.x << ",\"y\":" << p.y << ",\"yaw\":" << p.yaw << "}"
+               << ",\"base\":[" << rt.mission.homeBase().x << "," << rt.mission.homeBase().y << "]"
+               << ",\"cam\":{\"minMm\":" << rt.mission.cameraConfig().minDistMm
+               << ",\"maxMm\":" << rt.mission.cameraConfig().maxDistMm
+               << ",\"fovDeg\":" << rt.mission.cameraConfig().fovDeg << "}"
+               << ",\"esp\":{\"connected\":" << (esp.connected ? "true" : "false")
+               << ",\"ip\":\"" << esp.peerIp << "\",\"rttMs\":" << esp.rttMs
+               << ",\"lidarHz\":" << esp.lidarHz << ",\"safety\":" << static_cast<int>(esp.safetyFlags)
+               << ",\"mappedTurnBlocked\":" << (rt.mappedTurnBlocked ? "true" : "false")
+               << ",\"rpm\":[" << esp.rpm[0] << "," << esp.rpm[1] << "," << esp.rpm[2] << "," << esp.rpm[3] << "]"
+               << ",\"pwm\":[" << esp.pwm[0] << "," << esp.pwm[1] << "," << esp.pwm[2] << "," << esp.pwm[3] << "]"
+               << ",\"sign\":[" << static_cast<int>(esp.sign[0]) << "," << static_cast<int>(esp.sign[1]) << ","
+                                << static_cast<int>(esp.sign[2]) << "," << static_cast<int>(esp.sign[3]) << "]"
+               << ",\"us\":[" << esp.usMm[0] << "," << esp.usMm[1] << "," << esp.usMm[2] << "]"
+               << ",\"armStatus\":" << static_cast<int>(esp.armStatus)
+               << ",\"sec\":[" << esp.sectorMm[0] << "," << esp.sectorMm[1] << ","
+                               << esp.sectorMm[2] << "," << esp.sectorMm[3] << "," << esp.sectorMm[4] << "]}"
+               << ",\"autoSimArm\":" << (rt.mission.autoSimulateArm() ? "true" : "false")
+               << ",\"visualPickDistCm\":" << rt.mission.visualPickDistCm()
+               << ",\"visualPickStatus\":\"" << rt.mission.visualPickStatus() << "\""
+               << ",\"liveCam\":";
+            const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
+            js << "{\"valid\":" << (lc.valid ? "true" : "false")
+               << ",\"xCm\":" << lc.xCm
+               << ",\"yCm\":" << lc.yCm
+               << ",\"conf\":" << lc.confidence << "}"
+               << ",\"armTask\":{\"taskId\":" << rt.mission.currentArmTask().taskId
+               << ",\"action\":" << static_cast<int>(rt.mission.currentArmTask().action)
+               << ",\"paperId\":" << rt.mission.currentArmTask().paperId
+               << ",\"forwardMm\":" << rt.mission.currentArmTask().targetForwardMm
+               << ",\"leftMm\":" << rt.mission.currentArmTask().targetLeftMm
+               << ",\"distFromUsCm\":" << rt.mission.currentArmTask().targetDistFromUsCm << "}"
+               << ",\"map\":{\"c0\":" << c0 << ",\"r0\":" << r0 << ",\"w\":" << w << ",\"h\":" << h
+               << ",\"rle\":\"" << rle << "\"}";
+
+            js << ",\"scan\":[";
+            for (size_t i = 0; i < rt.latestScanWorld.size(); ++i)
+            {
+                if (i > 0) js << ',';
+                js << std::lround(rt.latestScanWorld[i].x) << ',' << std::lround(rt.latestScanWorld[i].y);
+            }
+            js << "],\"path\":[";
+            for (size_t i = 0; i < rt.activePath.size(); ++i)
+            {
+                if (i > 0) js << ',';
+                js << std::lround(rt.activePath[i].x) << ',' << std::lround(rt.activePath[i].y);
+            }
+            js << "],\"papers\":[";
+            const auto& papers = rt.mission.papers();
+            for (size_t i = 0; i < papers.size(); ++i)
+            {
+                if (i > 0) js << ',';
+                js << "{\"id\":" << papers[i].id
+                   << ",\"x\":" << std::lround(papers[i].pos.x)
+                   << ",\"y\":" << std::lround(papers[i].pos.y)
+                   << ",\"st\":" << static_cast<int>(papers[i].state) << "}";
+            }
+            js << "]}";
+            return js.str();
+        }
+
+        // =====================================================================
+        // FRIEND'S CAMERA API: POST /api/vision/paper
+        // Accepts {"forward_mm": 500, "left_mm": -40, "confidence": 0.9}
+        //      OR {"map_x_mm": 1200, "map_y_mm": 300, "confidence": 0.9}
+        // =====================================================================
+        if (method == "POST" && path == "/api/vision/paper")
+        {
+            std::lock_guard<std::mutex> lk(rt.mtx);
+            const double conf = jsonNumber(body, "confidence").value_or(0.9);
+            int id = -1;
+            const auto fwd = jsonNumber(body, "forward_mm");
+            const auto left = jsonNumber(body, "left_mm");
+            const auto camX = jsonNumber(body, "cam_x_cm");
+            const auto camY = jsonNumber(body, "cam_y_cm");
+            const bool isNearest = jsonBool(body, "is_nearest").value_or(true);
+            const auto mx = jsonNumber(body, "map_x_mm");
+            const auto my = jsonNumber(body, "map_y_mm");
+
+            if (isNearest)
+            {
+                if (camX.has_value() && camY.has_value())
+                {
+                    rt.mission.reportLiveCameraPaper(*camX, *camY, conf, rt.currentTimeSec);
+                }
+                else if (fwd.has_value() && left.has_value())
+                {
+                    rt.mission.reportLiveCameraPaper((*fwd - 125.0) * 0.1, -(*left) * 0.1, conf, rt.currentTimeSec);
+                }
+            }
+
+            if (fwd.has_value() && left.has_value())
+            {
+                id = rt.mission.reportPaperRelative(rt.slam.pose(), *fwd, *left, conf);
+            }
+            else if (mx.has_value() && my.has_value())
+            {
+                id = rt.mission.reportPaperWorld({*mx, *my}, conf);
+            }
+            else
+            {
+                status = 400;
+                return "{\"ok\":false,\"error\":\"Expected forward_mm+left_mm or map_x_mm+map_y_mm\"}";
+            }
+            return "{\"ok\":true,\"paper_id\":" + std::to_string(id) + "}";
+        }
+
+        // =====================================================================
+        // FRIEND'S 4-DOF ARM API: GET /api/arm/task & POST /api/arm/result
+        // =====================================================================
+        if (method == "GET" && path == "/api/arm/task")
+        {
+            std::lock_guard<std::mutex> lk(rt.mtx);
+            const auto t = rt.mission.currentArmTask();
+            const char* actName = (t.action == ArmActionType::PICK_UP) ? "PICK_UP" :
+                                  (t.action == ArmActionType::UNLOAD)  ? "UNLOAD"  : "NONE";
+            std::ostringstream js;
+            js << "{\"task_id\":" << t.taskId
+               << ",\"action\":\"" << actName << "\""
+               << ",\"paper_id\":" << t.paperId
+               << ",\"target_forward_mm\":" << t.targetForwardMm
+               << ",\"target_left_mm\":" << t.targetLeftMm << "}";
+            return js.str();
+        }
+
+        if (method == "POST" && path == "/api/arm/result")
+        {
+            std::lock_guard<std::mutex> lk(rt.mtx);
+            const uint32_t tid = static_cast<uint32_t>(jsonNumber(body, "task_id").value_or(0.0));
+            const bool ok = jsonBool(body, "success").value_or(true);
+            const bool applied = rt.mission.completeArmTask(tid, ok);
+            return std::string("{\"ok\":") + (applied ? "true" : "false") + "}";
+        }
+
+        // =====================================================================
+        // DASHBOARD UI CONTROL ENDPOINT: POST /api/control
+        // =====================================================================
+        if (method == "POST" && path == "/api/control")
+        {
+            const auto cmd = jsonString(body, "cmd").value_or("");
+            std::lock_guard<std::mutex> lk(rt.mtx);
+
+            if (cmd == "stop")
+            {
+                rt.mission.stopImmediate();
+                rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                udp.sendOneShotCommand(2); // NET_CMD_STOP
+            }
+            else if (cmd == "start_mission")
+            {
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before mission
+                rt.mission.startCleanRoomMission();
+            }
+            else if (cmd == "visual_pick_test")
+            {
+                rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before test
+                rt.mission.startVisualPickTest();
+            }
+            else if (cmd == "arm_direct")
+            {
+                const std::string act = jsonString(body, "action").value_or("");
+                const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
+                const double defaultDist = lc.valid ? std::clamp(lc.xCm, 10.0, 21.0) : rt.mission.visualPickDistCm();
+                const double distCm = std::clamp(jsonNumber(body, "distCm").value_or(defaultDist), 8.0, 25.0);
+                const int16_t distMm = static_cast<int16_t>(std::lround(distCm * 10.0));
+
+                rt.mission.stopImmediate();
+                rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+
+                if (act == "pick")       udp.sendArmCommand(1, distMm, 0);
+                else if (act == "drop")  udp.sendArmCommand(2, distMm, 0);
+                else if (act == "park")  udp.sendArmCommand(3, 0, 0);
+                else if (act == "open")  udp.sendArmCommand(4, 0, 0);
+                else if (act == "close") udp.sendArmCommand(5, 0, 0);
+                else if (act == "ready") udp.sendArmCommand(6, 0, 0);
+                else if (act == "relax") udp.sendArmCommand(7, 0, 0);
+                else if (act == "clear") udp.sendArmCommand(0, 0, 0);
+            }
+            else if (cmd == "return_base")
+            {
+                rt.mission.commandReturnToBase();
+            }
+            else if (cmd == "reset_map")
+            {
+                rt.slam.reset();
+                rt.mission.resetAll({0.0, 0.0});
+                rt.latestScanWorld.clear();
+                rt.activePath.clear();
+                if (rt.simMode) rt.simulator.resetScenario();
+            }
+            else if (cmd == "mode_sim")
+            {
+                udp.sendOneShotCommand(2); // Stop real robot before switching
+                rt.simMode = true;
+                rt.mission.setAutoSimulateArm(true);
+                rt.slam.reset();
+                rt.mission.resetAll({0.0, 0.0});
+                rt.simulator.resetScenario();
+                rt.latestScanWorld.clear();
+                rt.activePath.clear();
+            }
+            else if (cmd == "mode_real")
+            {
+                const std::string ip = jsonString(body, "ip").value_or("");
+                udp.setTargetIp(ip);
+                rt.simMode = false;
+                rt.mission.setAutoSimulateArm(false); // Real 4-DOF arm active by default on real robot!
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                rt.slam.reset();
+                rt.mission.resetAll({0.0, 0.0});
+                rt.latestScanWorld.clear();
+                rt.activePath.clear();
+            }
+            else if (cmd == "goto")
+            {
+                const double gx = jsonNumber(body, "x").value_or(0.0);
+                const double gy = jsonNumber(body, "y").value_or(0.0);
+                rt.mission.commandGoToPoint({gx, gy});
+            }
+            else if (cmd == "add_paper")
+            {
+                const double px = jsonNumber(body, "x").value_or(0.0);
+                const double py = jsonNumber(body, "y").value_or(0.0);
+                if (rt.simMode) rt.simulator.addVirtualPaper({px, py});
+                rt.mission.reportPaperWorld({px, py}, 1.0);
+            }
+            else if (cmd == "wasd")
+            {
+                DriveCmd d{};
+                d.vx = static_cast<int>(jsonNumber(body, "vx").value_or(0.0));
+                d.vy = static_cast<int>(jsonNumber(body, "vy").value_or(0.0));
+                d.omega = static_cast<int>(jsonNumber(body, "omega").value_or(0.0));
+                rt.mission.setManualDrive(d);
+            }
+            else if (cmd == "wheel_diag")
+            {
+                rt.mission.stopImmediate();
+                udp.sendOneShotCommand(3); // NET_CMD_WHEEL_DIAG
+            }
+            else if (cmd == "beep")
+            {
+                udp.sendOneShotCommand(0, 2); // NET_FLAG_BEEP
+            }
+            else if (cmd == "tuning")
+            {
+                if (auto v = jsonNumber(body, "cruiseSpeed")) rt.tuning.cruiseSpeedPwm = static_cast<int>(*v);
+                if (auto v = jsonNumber(body, "turnSpeed"))   rt.tuning.maxTurnPwm = static_cast<int>(*v);
+                if (auto v = jsonNumber(body, "pidMode"))     rt.pidMode = static_cast<uint8_t>(*v);
+                if (auto v = jsonNumber(body, "lidarOffsetDeg")) rt.lidarOffsetDeg = *v;
+                if (auto v = jsonBool(body, "autoSimArm"))    rt.mission.setAutoSimulateArm(*v);
+                if (auto v = jsonNumber(body, "armStandOffMm")) rt.mission.setArmStandOffMm(*v);
+                if (auto v = jsonNumber(body, "visualPickDistCm")) rt.mission.setVisualPickDistCm(*v);
+                if (auto v = jsonNumber(body, "camMaxMm"))    rt.mission.cameraConfig().maxDistMm = *v;
+            }
+
+            return "{\"ok\":true}";
+        }
+
+        status = 404;
+        return "{\"error\":\"Not found\"}";
+    });
+
+    if (!webOk)
+    {
+        std::cerr << "ERROR: Could not bind HTTP server on port " << httpPort << "\n";
+        return 1;
+    }
+
+    const std::string url = "http://127.0.0.1:" + std::to_string(httpPort);
+    std::cout << "============================================================\n"
+              << "  ROBOT CLEANER V2 - MISSION CONTROL READY!\n"
+              << "  Open Dashboard in Browser: " << url << "\n"
+              << "  Camera API: POST " << url << "/api/vision/paper\n"
+              << "  Arm API:    GET  " << url << "/api/arm/task\n"
+              << "  Press Ctrl+C to exit.\n"
+              << "============================================================\n";
+
+#ifdef _WIN32
+    if (openBrowser)
+    {
+        const std::string launchCmd = "start \"\" \"" + url + "\"";
+        std::system(launchCmd.c_str());
+    }
+#endif
+
+    // =========================================================================
+    // 40 HZ REAL-TIME SLAM + COVERAGE + HOLONOMIC CONTROL LOOP
+    // =========================================================================
+    using Clock = std::chrono::steady_clock;
+    auto prevTime = Clock::now();
+    const auto startTime = prevTime;
+
+    while (true)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25)); // 40 Hz
+        const auto now = Clock::now();
+        const double dtSec = std::chrono::duration<double>(now - prevTime).count();
+        const double nowSec = std::chrono::duration<double>(now - startTime).count();
+        prevTime = now;
+
+        std::lock_guard<std::mutex> lk(rt.mtx);
+        rt.currentTimeSec = nowSec;
+
+        if (rt.simMode)
+        {
+            int16_t simRpm[4]{};
+            uint16_t simUs[3]{};
+            std::vector<RawLidarSample> simScan;
+            const bool hasScan = rt.simulator.step(rt.latestCmd, dtSec, simRpm, simUs, simScan);
+            rt.slam.integrateWheelOdometry(simRpm, dtSec);
+            rt.slam.integrateUltrasonicObstacles(rt.slam.pose(), simUs);
+
+            rt.simTelemetry.connected = true;
+            rt.simTelemetry.peerIp = "SIMULATOR";
+            rt.simTelemetry.lidarHz = 10.0;
+            for (int i = 0; i < 4; ++i)
+            {
+                rt.simTelemetry.rpm[i] = simRpm[i];
+                rt.simTelemetry.pwm[i] = static_cast<int16_t>(std::clamp(simRpm[i] * 2, -255, 255));
+            }
+            for (int i = 0; i < 3; ++i) rt.simTelemetry.usMm[i] = simUs[i];
+
+            if (hasScan)
+            {
+                auto res = rt.slam.processScan(simScan, 0.0);
+                rt.latestScanWorld = std::move(res.worldPoints);
+                for (const auto& vis : rt.simulator.detectVisiblePapers(rt.mission.cameraConfig()))
+                {
+                    rt.mission.reportPaperRelative(rt.slam.pose(), vis.forwardMm, vis.leftMm, 0.95);
+                }
+            }
+
+            if (rt.mission.stage() == MissionStage::WAITING_ARM_PICKUP)
+            {
+                const auto task = rt.mission.currentArmTask();
+                const Pose2D sp = rt.simulator.truePose();
+                rt.simulator.notifyPickupAt({
+                    sp.x + std::cos(sp.yaw) * task.targetForwardMm - std::sin(sp.yaw) * task.targetLeftMm,
+                    sp.y + std::sin(sp.yaw) * task.targetForwardMm + std::cos(sp.yaw) * task.targetLeftMm
+                });
+            }
+
+            const auto stepOut = rt.mission.update(rt.slam, rt.navigator, rt.slam.pose(), rt.tuning, nowSec);
+            rt.latestCmd = stepOut.drive;
+            rt.mappedTurnBlocked = stepOut.mappedTurnBlocked;
+            rt.activePath = stepOut.plannedPath;
+        }
+        else
+        {
+            const EspLiveStatus esp = udp.status();
+            if (esp.connected)
+            {
+                rt.slam.integrateWheelOdometry(esp.rpm, dtSec);
+            }
+
+            std::vector<RawLidarSample> realScan;
+            if (udp.popCompletedScan(realScan))
+            {
+                const bool spinningFast = std::abs(rt.latestCmd.omega) > 75;
+                auto res = rt.slam.processScan(realScan, rt.lidarOffsetDeg, spinningFast);
+                if (res.accepted) rt.lastLocatedSec = nowSec;
+                rt.latestScanWorld = std::move(res.worldPoints);
+            }
+
+            if (esp.connected && rt.slam.isInitialized() && (nowSec - rt.lastLocatedSec <= 1.2))
+            {
+                rt.slam.integrateUltrasonicObstacles(rt.slam.odometryPose(), esp.usMm);
+            }
+
+            const auto stepOut = rt.mission.update(rt.slam, rt.navigator, rt.slam.pose(), rt.tuning, nowSec);
+            rt.latestCmd = stepOut.drive;
+            rt.mappedTurnBlocked = stepOut.mappedTurnBlocked;
+            rt.activePath = stepOut.plannedPath;
+
+            const bool waitingHwArm =
+                !rt.mission.autoSimulateArm() &&
+                (rt.mission.stage() == MissionStage::WAITING_ARM_PICKUP ||
+                 rt.mission.stage() == MissionStage::WAITING_ARM_UNLOAD);
+
+            if (waitingHwArm)
+            {
+                const auto task = rt.mission.currentArmTask();
+                if (task.taskId != 0)
+                {
+                    const uint8_t udpAction = (task.action == ArmActionType::PICK_UP) ? 1 : 2;
+                    const int16_t distMm = static_cast<int16_t>(
+                        std::lround(std::clamp(task.targetDistFromUsCm, 10.0, 21.0) * 10.0));
+
+                    if (task.taskId != rt.hwArmTaskId)
+                    {
+                        udp.sendArmCommand(udpAction, distMm, 0);
+                        rt.hwArmTaskId = task.taskId;
+                        rt.hwArmSawBusy = false;
+                        rt.hwArmSentAtSec = nowSec;
+                        rt.hwArmLastRetrySec = nowSec;
+                    }
+                    else
+                    {
+                        if (esp.armStatus == 1)
+                        {
+                            rt.hwArmSawBusy = true;
+                        }
+
+                        if (!rt.hwArmSawBusy && (nowSec - rt.hwArmLastRetrySec >= 0.25) &&
+                            (nowSec - rt.hwArmSentAtSec <= 2.0))
+                        {
+                            udp.sendArmCommand(udpAction, distMm, 0);
+                            rt.hwArmLastRetrySec = nowSec;
+                        }
+                        else if ((rt.hwArmSawBusy || (nowSec - rt.hwArmSentAtSec >= 0.35)) &&
+                                 (esp.armStatus == 2 || esp.armStatus == 3))
+                        {
+                            const bool ok = (esp.armStatus == 2);
+                            rt.mission.completeArmTask(task.taskId, ok);
+                            udp.sendArmCommand(0, 0, 0); // Reset ESP32 armStatus to IDLE
+                            rt.hwArmTaskId = 0;
+                            rt.hwArmSawBusy = false;
+                        }
+                        else if (nowSec - rt.hwArmSentAtSec >= 38.0)
+                        {
+                            rt.mission.completeArmTask(task.taskId, false);
+                            udp.sendArmCommand(0, 0, 0);
+                            rt.hwArmTaskId = 0;
+                            rt.hwArmSawBusy = false;
+                        }
+                        else
+                        {
+                            // Keep telemetry alive with zero-velocity ping while arm executes
+                            udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (rt.mission.stage() == MissionStage::IDLE || rt.mission.stage() == MissionStage::MISSION_COMPLETE)
+                {
+                    // Keep UDP link alive with zero-velocity ping so discovery & live telemetry stay active!
+                    udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
+                }
+                else
+                {
+                    udp.sendDrive(rt.latestCmd, rt.pidMode, rt.lidarOffsetDeg);
+                }
+            }
+        }
+    }
+
+    return 0;
+}

@@ -4,8 +4,8 @@
 #include "CameraManager.h"
 #include "CameraStreamServer.h"
 
-const char* ssid = "ApoIphone";
-const char* password = "11111111";
+const char* ssid = "Robot-SLAM";
+const char* password = "RobotSlam27";
 
 CameraManager camera;
 CameraStreamServer streamServer;
@@ -25,7 +25,9 @@ void setup() {
 
     Serial.println("[3] Starting Wi-Fi...");
     WiFi.mode(WIFI_STA);
+    WiFi.setHostname("robot-camera");
     WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_17dBm);
     WiFi.setAutoReconnect(true);
     WiFi.begin(ssid, password);
 

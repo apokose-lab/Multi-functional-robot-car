@@ -34,7 +34,7 @@ bool LidarSectorAccumulator::push(const ScanPoint& point, LidarSectors& complete
         collecting = true;
     }
 
-    if (!collecting || point.distanceMm <= 0.0f)
+    if (!collecting || point.distanceMm <= 0.0f || point.quality < 6)
     {
         return rotationCompleted;
     }

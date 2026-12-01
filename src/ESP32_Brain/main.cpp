@@ -219,32 +219,164 @@ static constexpr unsigned long REMOTE_WATCHDOG_MS = 900;
 
 static uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
 static uint8_t pendingArmAction = 0;
+static bool armSawBusy = false;
 static unsigned long armStartedMs = 0;
 
-static void startArmHook(uint8_t action, unsigned long now)
+static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
 {
+    const uint8_t action = cmd.armAction;
     if (action == 0)
     {
         armStatus = 0;
         pendingArmAction = 0;
+        armSawBusy = false;
+        if (currentMode == MODE_ARM_ACTION)
+        {
+            currentMode = MODE_STOPPED;
+        }
         return;
     }
+
+    // Ignore duplicate UDP retries while the same arm action is already executing
+    if (armStatus == 1 && pendingArmAction == action)
+    {
+        return;
+    }
+
     pendingArmAction = action;
     armStatus = 1; // BUSY
+    armSawBusy = false;
     armStartedMs = now;
+    activeCmd = {};
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
+
+    if (action == 1)
+    {
+        // Camera-measured distance from front US sensor (mm) passed in cmd.vx; optional height (mm) in cmd.vy
+        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 18.5f;
+        const float heightCm = (cmd.vy > 0) ? constrain(cmd.vy * 0.1f, 1.0f, 15.0f) : -1.0f;
+        if (heightCm > 0.0f)
+        {
+            wheels.armPickAt(distCm, heightCm);
+        }
+        else
+        {
+            wheels.armPick(distCm);
+        }
+        Serial.printf(">>> UDP ARM PICK: dist=%.1fcm height=%.1fcm\n",
+                      static_cast<double>(distCm), static_cast<double>(heightCm));
+    }
+    else if (action == 2)
+    {
+        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 16.0f;
+        wheels.armDrop(distCm);
+        Serial.printf(">>> UDP ARM DROP: dist=%.1fcm\n", static_cast<double>(distCm));
+    }
+    else if (action == 3)
+    {
+        wheels.armPark();
+        Serial.println(">>> UDP ARM PARK");
+    }
+    else if (action == 4)
+    {
+        wheels.armOpenGripper();
+        Serial.println(">>> UDP ARM OPEN GRIPPER");
+    }
+    else if (action == 5)
+    {
+        wheels.armCloseGripper();
+        Serial.println(">>> UDP ARM CLOSE GRIPPER");
+    }
+    else if (action == 6)
+    {
+        wheels.armReady();
+        Serial.println(">>> UDP ARM READY");
+    }
+    else if (action == 7)
+    {
+        wheels.armRelax();
+        Serial.println(">>> UDP ARM RELAX ALL");
+    }
+    else
+    {
+        armStatus = 3; // DONE_FAIL
+        currentMode = MODE_STOPPED;
+    }
 }
 
 static void updateArmHook(unsigned long now)
 {
-    if (currentMode == MODE_ARM_ACTION && armStatus == 1)
+    if (currentMode != MODE_ARM_ACTION || armStatus != 1)
     {
-        if (now - armStartedMs >= 1200)
+        return;
+    }
+
+    const unsigned long elapsed = now - armStartedMs;
+    const ArmState st = wheels.getArmState();
+    const ArmError err = wheels.getArmError();
+
+    if (st == ArmState::BUSY)
+    {
+        armSawBusy = true;
+    }
+
+    if (!wheels.isDriverAlive(600) && elapsed >= 600)
+    {
+        armStatus = 3; // DONE_FAIL: Motion 2350 driver offline
+        currentMode = MODE_STOPPED;
+        return;
+    }
+
+    if (elapsed >= 250 && err != ArmError::NONE && st != ArmState::BUSY)
+    {
+        armStatus = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
+        currentMode = MODE_STOPPED;
+        Serial.printf(">>> UDP ARM FAIL: err=%u state=%u\n",
+                      static_cast<unsigned>(err), static_cast<unsigned>(st));
+        return;
+    }
+
+    if (armSawBusy && st != ArmState::BUSY)
+    {
+        bool ok = (err == ArmError::NONE);
+        if (pendingArmAction == 1)
         {
-            armStatus = 2; // DONE_OK
-            currentMode = MODE_REMOTE_DRIVE;
+            ok = ok && (st == ArmState::HOLDING);
         }
+        else if (pendingArmAction == 2 || pendingArmAction == 3)
+        {
+            ok = ok && (st == ArmState::IDLE);
+        }
+        armStatus = ok ? 2 : 3;
+        currentMode = MODE_STOPPED;
+        Serial.printf(">>> UDP ARM DONE: ok=%d state=%u err=%u (%.1fs)\n",
+                      ok ? 1 : 0, static_cast<unsigned>(st), static_cast<unsigned>(err),
+                      elapsed * 0.001);
+        return;
+    }
+
+    if (!armSawBusy && elapsed >= 1500)
+    {
+        // Motion 2350 either already sat at the requested pose or rejected the command
+        bool ok = (err == ArmError::NONE);
+        if (pendingArmAction == 1)
+        {
+            ok = ok && (st == ArmState::HOLDING);
+        }
+        else if (pendingArmAction == 2 || pendingArmAction == 3)
+        {
+            ok = ok && (st == ArmState::IDLE);
+        }
+        armStatus = ok ? 2 : 3;
+        currentMode = MODE_STOPPED;
+        return;
+    }
+
+    if (elapsed >= 35000)
+    {
+        armStatus = 3; // Safety timeout
+        currentMode = MODE_STOPPED;
     }
 }
 
@@ -262,25 +394,24 @@ static DirectionalClearances buildClearances(unsigned long now)
         c.spinMm  = latestLidarSectors.spinMm;
     }
 
-    // Refresh the clock after sensor updates (an echo may have finished this millisecond).
-    const uint32_t sampleNow = millis();
-    const float front = ultrasonics.motionGapMm(0, sampleNow);
-    const float left = ultrasonics.motionGapMm(1, sampleNow);
-    const float right = ultrasonics.motionGapMm(2, sampleNow);
-    c.frontMm = std::min(c.frontMm, front);
-    c.leftMm = std::min(c.leftMm, left);
-    c.rightMm = std::min(c.rightMm, right);
-    c.spinMm = std::min(c.spinMm, sonarSpinGap(front, left, right,
-                        DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
+    // Fuse 3 non-blocking ultrasonic sensors continuously (OPEN_SPACE_MM = 2000 mm)
+    const float usF = ultrasonics.clearanceMm(0);
+    const float usL = ultrasonics.clearanceMm(1);
+    const float usR = ultrasonics.clearanceMm(2);
+    c.frontMm = std::min(c.frontMm, usF);
+    c.leftMm  = std::min(c.leftMm, usL);
+    c.rightMm = std::min(c.rightMm, usR);
+    c.spinMm  = std::min(c.spinMm, sonarSpinGap(
+        usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
     return c;
 }
 
-// Non-blocking Serial Monitor parser for emergency drive stop/resume and robotic arm test commands.
+// Non-blocking Serial Monitor parser for emergency drive stop/resume, wheel diag, and robotic arm test commands.
 // Send commands terminated by newline ('\n'):
-//   Drive:  x / d = stop,  r = resume
+//   Drive:  x / d = stop,  w = wheel diag,  r = local demo
 //   Arm:    pick <dist_cm> [height_cm],  drop <dist_cm> [height_cm],
 //           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
-void handleSerialCommands(unsigned long now)
+void handleSerialCommands(unsigned long /*now*/)
 {
     static char lineBuf[64];
     static uint8_t lineLen = 0;
@@ -302,17 +433,20 @@ void handleSerialCommands(unsigned long now)
 
             if (input == "x" || input == "d")
             {
-                robot.stop();
-                currentState = RobotState::MANUAL_STOP;
-                Serial.println(">>> EMERGENCY STOP (send 'r' to resume)");
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
+                Serial.println(">>> EMERGENCY STOP (send 'r' for local demo or reconnect PC)");
             }
-            else if (input == "r" && currentState == RobotState::MANUAL_STOP)
+            else if (input == "w")
             {
-                resetUltrasonicFilters();
-                stateStartedAt = now;
-                clearSinceMs = 0;
-                currentState = RobotState::STARTUP_WAIT;
-                Serial.println(">>> RESUMING IN 3 SECONDS...");
+                currentMode = MODE_WHEEL_DIAG;
+                wheels.startWheelDiagnostic();
+                Serial.println(">>> WHEEL DIAGNOSTIC STARTED");
+            }
+            else if (input == "r")
+            {
+                currentMode = MODE_LOCAL_DEMO;
+                Serial.println(">>> LOCAL DEMO STARTED");
             }
             else if (input.startsWith("pick ") || input.startsWith("drop "))
             {
@@ -333,21 +467,21 @@ void handleSerialCommands(unsigned long now)
                     heightCm = args.substring(sp + 1).toFloat();
                 }
 
-                // Pause autonomous driving while bench-testing the arm via Serial
-                robot.stop();
-                currentState = RobotState::MANUAL_STOP;
+                // Pause driving while bench-testing the arm via Serial
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
 
                 if (isPick)
                 {
                     if (heightCm > 0.0f)
                     {
-                        robot.armPickAt(distCm, heightCm);
+                        wheels.armPickAt(distCm, heightCm);
                         Serial.printf(">>> ARM PICK sent: dist=%.1fcm, height=%.1fcm\n",
                                       static_cast<double>(distCm), static_cast<double>(heightCm));
                     }
                     else
                     {
-                        robot.armPick(distCm);
+                        wheels.armPick(distCm);
                         Serial.printf(">>> ARM PICK sent: dist=%.1fcm (default height=3.0cm)\n",
                                       static_cast<double>(distCm));
                     }
@@ -356,13 +490,13 @@ void handleSerialCommands(unsigned long now)
                 {
                     if (heightCm > 0.0f)
                     {
-                        robot.armDropAt(distCm, heightCm);
+                        wheels.armDropAt(distCm, heightCm);
                         Serial.printf(">>> ARM DROP sent: dist=%.1fcm, height=%.1fcm\n",
                                       static_cast<double>(distCm), static_cast<double>(heightCm));
                     }
                     else
                     {
-                        robot.armDrop(distCm);
+                        wheels.armDrop(distCm);
                         Serial.printf(">>> ARM DROP sent: dist=%.1fcm (default height=3.0cm)\n",
                                       static_cast<double>(distCm));
                     }
@@ -370,36 +504,36 @@ void handleSerialCommands(unsigned long now)
             }
             else if (input == "ready")
             {
-                robot.stop();
-                currentState = RobotState::MANUAL_STOP;
-                robot.armReady();
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
+                wheels.armReady();
                 Serial.println(">>> ARM READY sent");
             }
             else if (input == "park")
             {
-                robot.armPark();
+                wheels.armPark();
                 Serial.println(">>> ARM PARK sent");
             }
             else if (input == "open")
             {
-                robot.armOpenGripper();
+                wheels.armOpenGripper();
                 Serial.println(">>> ARM OPEN GRIPPER sent");
             }
             else if (input == "close")
             {
-                robot.armCloseGripper();
+                wheels.armCloseGripper();
                 Serial.println(">>> ARM CLOSE GRIPPER sent");
             }
             else if (input == "stop")
             {
-                robot.stop();
-                robot.armStop();
-                currentState = RobotState::MANUAL_STOP;
+                wheels.stopImmediate();
+                wheels.armStop();
+                currentMode = MODE_STOPPED;
                 Serial.println(">>> DRIVE & ARM STOP sent");
             }
             else if (input == "off")
             {
-                robot.armRelax();
+                wheels.armRelax();
                 Serial.println(">>> ARM RELAX ALL (0% PWM) sent");
             }
             else if (input.indexOf(':') != -1)
@@ -409,9 +543,9 @@ void handleSerialCommands(unsigned long now)
                 const float angle = input.substring(sep + 1).toFloat();
                 if (id >= 1 && id <= 4)
                 {
-                    robot.stop();
-                    currentState = RobotState::MANUAL_STOP;
-                    robot.armMoveJoint(static_cast<uint8_t>(id), angle);
+                    wheels.stopImmediate();
+                    currentMode = MODE_STOPPED;
+                    wheels.armMoveJoint(static_cast<uint8_t>(id), angle);
                     Serial.printf(">>> ARM MOVE J%d -> %.1f deg\n", id, static_cast<double>(angle));
                 }
             }
@@ -431,14 +565,25 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
 {
     applyProximitySlowdown(vx, vy, c, closeApproach);
     const uint8_t bits = evaluateDirectionalSafety(vx, vy, omega, c, closeApproach);
-    const bool bx = bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK);
-    const bool by = bits & (SAFETY_BLOCK_LEFT | SAFETY_BLOCK_RIGHT);
-    // Also cut residual slew when the PC has already withdrawn the turn request.
-    const bool bs = c.spinMm <= 45.0f;
+    const bool bx = (bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
+    const bool by = (bits & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) != 0;
+    const bool bs = (bits & SAFETY_BLOCK_SPIN) != 0;
+
     if (bx) vx = 0;
     if (by) vy = 0;
-    if (bs) omega = 0;
-    wheels.brakeBlockedAxes(bx, by, bs);
+    if (bs)
+    {
+        omega = 0;
+        // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning!
+        if (vx == 0 && vy == 0)
+        {
+            if (c.frontMm <= 60.0f && c.backMm > 220.0f)       vx = -65;
+            else if (c.backMm <= 60.0f && c.frontMm > 220.0f)  vx =  65;
+            else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)  vy = -68;
+            else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)  vy =  68;
+        }
+    }
+    wheels.brakeBlockedAxes(bx && vx == 0, by && vy == 0, bs);
     return bits;
 }
 
@@ -499,6 +644,13 @@ void loop()
             case NET_CMD_DISCOVER:
                 break;
             case NET_CMD_STOP:
+                if (currentMode == MODE_ARM_ACTION)
+                {
+                    wheels.armStop();
+                    armStatus = 0;
+                    pendingArmAction = 0;
+                    armSawBusy = false;
+                }
                 currentMode = MODE_STOPPED;
                 activeCmd = {};
                 wheels.stopImmediate();
@@ -511,7 +663,7 @@ void loop()
                 currentMode = MODE_LOCAL_DEMO;
                 break;
             case NET_CMD_ARM:
-                startArmHook(incoming.armAction, now);
+                startArmHook(incoming, now);
                 break;
             case NET_CMD_DRIVE:
                 activeCmd = incoming;
@@ -524,22 +676,8 @@ void loop()
         }
     }
 
-    // Optional USB Serial shortcuts for bench testing
-    const int serialKey = Serial.read();
-    if (serialKey == 'x' || serialKey == ' ')
-    {
-        currentMode = MODE_STOPPED;
-        wheels.stopImmediate();
-    }
-    else if (serialKey == 'w')
-    {
-        currentMode = MODE_WHEEL_DIAG;
-        wheels.startWheelDiagnostic();
-    }
-    else if (serialKey == 'r')
-    {
-        currentMode = MODE_LOCAL_DEMO;
-    }
+    // Optional USB Serial shortcuts & robotic arm bench commands
+    handleSerialCommands(now);
 
     // 3. Evaluate directional safety & apply smooth anti-brownout wheel control
     const DirectionalClearances clearances = buildClearances(now);
@@ -582,12 +720,14 @@ void loop()
     else if (currentMode == MODE_LOCAL_DEMO)
     {
         int16_t vx = 0, vy = 0, omega = 0;
-        if (clearances.frontMm > 350.0f)
+        if (clearances.frontMm > 220.0f)
         {
             vx = 100;
             if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vy = -55;
             else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vy = 55;
         }
+        else if (std::max(clearances.leftMm, clearances.rightMm) > 320.0f)
+            vy = clearances.leftMm >= clearances.rightMm ? 72 : -72;
         else
             omega = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
         safetyFlags = guardMotion(vx, vy, omega, clearances, false);
@@ -620,10 +760,8 @@ void loop()
         }
         for (int i = 0; i < 3; ++i)
         {
-            const uint16_t event = ultrasonics.takeObservation(i);
             const float u = ultrasonics.clearanceMm(i);
-            tel.usMm[i] = netLink.sonarEventsRequested() ? event :
-                static_cast<uint16_t>(constrain(std::lround(u), 0L, 9999L));
+            tel.usMm[i] = static_cast<uint16_t>(constrain(std::lround(u), 0L, 2000L));
         }
         tel.lidarSectorMm[0] = static_cast<uint16_t>(constrain(std::lround(clearances.frontMm), 0L, 9999L));
         tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm),  0L, 9999L));
@@ -632,7 +770,6 @@ void loop()
         tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm),  0L, 9999L));
         tel.lidarHz10 = lidarHz10;
         tel.armStatus = armStatus;
-        if (netLink.sonarEventsRequested()) tel.version = 3;
         netLink.sendTelemetry(tel);
     }
 

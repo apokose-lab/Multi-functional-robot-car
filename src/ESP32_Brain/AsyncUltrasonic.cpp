@@ -16,6 +16,8 @@ void AsyncUltrasonicArray::begin()
         pinMode(channels_[i].trigPin, OUTPUT);
         digitalWrite(channels_[i].trigPin, LOW);
         pinMode(channels_[i].echoPin, INPUT_PULLDOWN);
+        channels_[i].filteredMm = OPEN_SPACE_MM;
+        channels_[i].lastRawMm = OPEN_SPACE_MM;
     }
     attachInterrupt(digitalPinToInterrupt(channels_[0].echoPin), isr0, CHANGE);
     attachInterrupt(digitalPinToInterrupt(channels_[1].echoPin), isr1, CHANGE);
@@ -26,12 +28,18 @@ void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
 {
     const float prevMm = ch.lastRawMm;
     ch.lastRawMm = mm;
-    ch.lastSampleMs = millis();
-    ch.newSample = true;
+    ch.stuckHighCount = 0;
 
     ch.samplesMm[ch.sampleIdx] = mm;
     ch.sampleIdx = (ch.sampleIdx + 1) % 3;
     if (ch.sampleCount < 3) ++ch.sampleCount;
+
+    // Immediate bumper-contact protection
+    if (mm <= 45.0f)
+    {
+        ch.filteredMm = mm;
+        return;
+    }
 
     if (ch.sampleCount == 1)
     {
@@ -46,16 +54,16 @@ void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
 
     const float med = median3(ch.samplesMm[0], ch.samplesMm[1], ch.samplesMm[2]);
 
-    // Fast-attack obstacle rule:
-    // If both the new ping and the previous ping see an object (< 850 mm), react IMMEDIATELY
-    // to the closer distance without waiting an extra cycle for a 3-sample median!
-    // Conversely, a single isolated EMI glitch in open space (prev == 2000 -> 50 -> 2000) is still rejected!
-    if (mm < 550.0f && prevMm < 850.0f)
+    // Fast-attack approaching obstacle rule:
+    // If both the new ping and the previous ping see an object (< 950 mm), react IMMEDIATELY
+    // to the closer distance without waiting for a 3-sample median!
+    if (mm < 650.0f && prevMm < 950.0f)
     {
-        ch.filteredMm = (mm < med) ? mm : med;
+        ch.filteredMm = std::min(mm, med);
     }
     else
     {
+        // Otherwise median-3 rejects isolated 1-ping EMI spikes in open space
         ch.filteredMm = med;
     }
 }
@@ -76,61 +84,66 @@ void AsyncUltrasonicArray::update()
         {
             activeIdx_ = 255;
             ch.waitingFall = false;
+            lastFinishMs_ = nowMs;
 
             if (done)
             {
                 const uint32_t dur = ch.pulseUs;
-                // Ignore < 35 us sub-6mm electrical switching spikes on motor PWM wires
-                if (dur >= 35 && dur <= ECHO_WINDOW_US)
+                if (dur >= 35 && dur <= 13500) // ~6 mm .. 2315 mm
                 {
                     // Speed of sound = 0.343 mm/us -> one-way distance = dur * 0.1715 mm
                     const float distMm = dur * 0.1715f;
                     if (distMm < 25.0f)
                     {
-                        // Object pressed right against sensor (< 2.5 cm) -> 0 mm BLOCKED (never 2000 mm!)
                         pushSample(ch, 0.0f);
                     }
-                    else if (distMm <= 2300.0f)
+                    else
                     {
                         const float gap = distMm - ch.insetMm;
                         const float clamped = gap <= 0.0f ? 0.0f : (gap > OPEN_SPACE_MM ? OPEN_SPACE_MM : gap);
                         pushSample(ch, clamped);
                     }
-                    else
-                    {
-                        pushSample(ch, OPEN_SPACE_MM);
-                    }
                 }
+                else if (dur > 13500)
+                {
+                    // Distant echo or 37 ms HC-SR04 hardware no-echo pulse -> valid open space
+                    pushSample(ch, OPEN_SPACE_MM);
+                }
+                // < 35 us switching glitch is ignored cleanly
             }
             else
             {
-                // No measurable return. The mapper must never clear glass from this value.
-                if (digitalRead(ch.echoPin) == LOW)
-                {
-                    pushSample(ch, OPEN_SPACE_MM);
-                }
+                // 42 ms timeout reached -> treat open space / no-return as OPEN_SPACE_MM, never 0 mm
+                pushSample(ch, OPEN_SPACE_MM);
             }
         }
         return;
     }
 
-    if (nowMs - lastTriggerMs_ < PING_INTERVAL_MS)
+    if (nowMs - lastFinishMs_ < POST_ECHO_SETTLE_MS)
     {
         return;
     }
 
     const uint8_t candIdx = SCHEDULE[schedPos_];
-    schedPos_ = (schedPos_ + 1) & 0x03;
     Channel& ch = channels_[candIdx];
 
-    // If an HC-SR04 clone still holds ECHO HIGH from a previous long echo, wait one slot
+    // If an HC-SR04 clone still holds ECHO HIGH, wait 12 ms (and recover if unplugged/stuck > 3 checks)
     if (digitalRead(ch.echoPin) == HIGH)
     {
-        lastTriggerMs_ = nowMs;
+        if (nowMs - lastStuckCheckMs_ >= 12)
+        {
+            lastStuckCheckMs_ = nowMs;
+            if (++ch.stuckHighCount > 3)
+            {
+                pushSample(ch, OPEN_SPACE_MM);
+                schedPos_ = (schedPos_ + 1) & 0x03;
+            }
+        }
         return;
     }
 
-    lastTriggerMs_ = nowMs;
+    schedPos_ = (schedPos_ + 1) & 0x03;
     ch.echoDone = false;
     ch.waitingFall = false;
     ch.pulseUs = 0;
