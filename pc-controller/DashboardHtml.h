@@ -184,26 +184,38 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
   </div>
 
   <div class="card">
-    <h3>Top Camera & 4-DOF Arm (Teammate API)</h3>
-    <label style="font-size:12.5px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+    <h3>Camera Align &amp; 4-DOF Arm</h3>
+    <button class="primary" onclick="sendCtrl({cmd:'visual_pick_test'})">TEST: Visual Align &amp; Pick (y=0 -&gt; x -&gt; Grab)</button>
+    <div class="stat-line"><span>Live Camera Paper:</span><b id="liveCamTxt" style="color:var(--muted)">None</b></div>
+    <div class="stat-line"><span>Align Status:</span><b id="alignStatTxt">Idle</b></div>
+    <div class="stat-line"><span>Arm HW Status:</span><b id="armHwTxt">IDLE</b></div>
+
+    <label style="font-size:12.5px; display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:2px;">
       <input type="checkbox" id="chkAutoArm" checked onchange="pushTuning()">
-      Auto-simulate arm pickup/unload (while arm is offline)
+      Auto-simulate arm (OFF automatically in Real Robot mode)
     </label>
-    <div class="stat-line"><span>Arm Pickup Stand-off:</span><b id="armDistVal">230 mm</b></div>
-    <input type="range" id="armDistRange" min="150" max="380" step="10" value="230" oninput="pushTuning()">
+    <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">18.5 cm</b></div>
+    <input type="range" id="pickDistRange" min="12.0" max="21.0" step="0.5" value="18.5" oninput="pushTuning()">
     <div class="stat-line"><span>Camera Max Range:</span><b id="camDistVal">1150 mm</b></div>
     <input type="range" id="camDistRange" min="500" max="2200" step="50" value="1150" oninput="pushTuning()">
 
     <div class="stat-line"><span>Active Arm Task:</span><b id="armTaskTxt">NONE</b></div>
     <div class="grid2">
-      <button onclick="manualArmResult(true)">Arm: Grabbed OK</button>
-      <button onclick="manualArmResult(false)">Arm: Missed</button>
+      <button onclick="sendArmDirect('pick')">Arm: Pick Now</button>
+      <button onclick="sendArmDirect('drop')">Arm: Drop</button>
+      <button onclick="sendArmDirect('open')">Grip: Open (90)</button>
+      <button onclick="sendArmDirect('close')">Grip: Close (30)</button>
+      <button onclick="sendArmDirect('park')">Arm: Park</button>
+      <button onclick="sendArmDirect('ready')">Arm: Ready</button>
+    </div>
+    <div class="grid2" style="margin-top:2px;">
+      <button onclick="manualArmResult(true)">Sim: Grabbed OK</button>
+      <button onclick="manualArmResult(false)">Sim: Missed</button>
     </div>
     <div style="font-size:11px; color:var(--muted); line-height:1.45; margin-top:2px;">
-      <b>REST JSON API for Teammate Modules:</b><br>
-      • Camera: <code>POST /api/vision/paper</code><br>
-      <code>{"forward_mm":480,"left_mm":-40}</code><br>
-      • Arm: <code>GET /api/arm/task</code> &amp; <code>POST /api/arm/result</code>
+      <b>Camera &amp; Arm API:</b><br>
+      - Vision: <code>POST /api/vision/paper</code><br>
+      - Arm: <code>GET /api/arm/task</code> &amp; <code>POST /api/arm/result</code>
     </div>
   </div>
 </div>
@@ -350,13 +362,13 @@ function pushTuning() {
   const pid = parseInt(document.getElementById('pidSelect').value);
   const loff = parseInt(document.getElementById('lidOffRange').value);
   const autoArm = document.getElementById('chkAutoArm').checked;
-  const armDist = parseInt(document.getElementById('armDistRange').value);
+  const pickDistCm = parseFloat(document.getElementById('pickDistRange').value);
   const camDist = parseInt(document.getElementById('camDistRange').value);
 
   document.getElementById('spdVal').textContent = spd;
   document.getElementById('turnVal').textContent = trn;
-  document.getElementById('lidOffVal').textContent = loff + '°';
-  document.getElementById('armDistVal').textContent = armDist + ' mm';
+  document.getElementById('lidOffVal').textContent = loff + ' deg';
+  document.getElementById('pickDistVal').textContent = pickDistCm.toFixed(1) + ' cm';
   document.getElementById('camDistVal').textContent = camDist + ' mm';
 
   sendCtrl({
@@ -366,9 +378,14 @@ function pushTuning() {
     pidMode: pid,
     lidarOffsetDeg: loff,
     autoSimArm: autoArm,
-    armStandOffMm: armDist,
+    visualPickDistCm: pickDistCm,
     camMaxMm: camDist
   });
+}
+
+function sendArmDirect(action) {
+  const pickDistCm = parseFloat(document.getElementById('pickDistRange').value);
+  sendCtrl({cmd: 'arm_direct', action: action, distCm: pickDistCm});
 }
 
 async function manualArmResult(ok) {
@@ -724,7 +741,32 @@ function updateHud(s) {
 
   document.getElementById('armTaskTxt').textContent =
     s.armTask.action === 0 ? 'NONE' :
-    (s.armTask.action === 1 ? `PICK_UP (#${s.armTask.paperId})` : `UNLOAD (#${s.armTask.paperId})`);
+    (s.armTask.action === 1
+      ? `PICK_UP (${s.armTask.distFromUsCm.toFixed(1)} cm)`
+      : `UNLOAD (${s.armTask.distFromUsCm.toFixed(1)} cm)`);
+
+  const chkAuto = document.getElementById('chkAutoArm');
+  if (typeof s.autoSimArm === 'boolean' && document.activeElement !== chkAuto) {
+    chkAuto.checked = s.autoSimArm;
+  }
+
+  const camEl = document.getElementById('liveCamTxt');
+  if (s.liveCam && s.liveCam.valid) {
+    camEl.style.color = '#3fb950';
+    const ySign = s.liveCam.yCm >= 0 ? '+' : '';
+    camEl.textContent = `x=${s.liveCam.xCm.toFixed(1)} cm, y=${ySign}${s.liveCam.yCm.toFixed(1)} cm`;
+  } else {
+    camEl.style.color = '#8b949e';
+    camEl.textContent = 'None';
+  }
+
+  document.getElementById('alignStatTxt').textContent = s.visualPickStatus || 'Idle';
+
+  const armHwNames = ['IDLE', 'BUSY (Moving)', 'DONE_OK', 'DONE_FAIL'];
+  const armHwEl = document.getElementById('armHwTxt');
+  const stCode = s.esp.armStatus || 0;
+  armHwEl.textContent = armHwNames[stCode] || ('CODE ' + stCode);
+  armHwEl.style.color = stCode === 1 ? '#d29922' : (stCode === 2 ? '#3fb950' : (stCode === 3 ? '#ff7b72' : '#c9d1d9'));
 }
 </script>
 </body>

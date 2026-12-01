@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <queue>
 
 namespace rc
@@ -27,6 +28,7 @@ const char* stageDisplayName(MissionStage st)
         case MissionStage::RETURNING_TO_BASE:  return "Returning Paper to Home Base";
         case MissionStage::WAITING_ARM_UNLOAD: return "Unloading Paper at Base";
         case MissionStage::MISSION_COMPLETE:   return "Room 100% Inspected & Cleaned!";
+        case MissionStage::VISUAL_PICK_TEST:   return "Visual Align & Pick (Camera Servo)";
     }
     return "Unknown";
 }
@@ -44,6 +46,7 @@ const char* stageCodeStr(MissionStage st)
         case MissionStage::RETURNING_TO_BASE:  return "RETURNING_TO_BASE";
         case MissionStage::WAITING_ARM_UNLOAD: return "WAITING_ARM_UNLOAD";
         case MissionStage::MISSION_COMPLETE:   return "MISSION_COMPLETE";
+        case MissionStage::VISUAL_PICK_TEST:   return "VISUAL_PICK_TEST";
     }
     return "UNKNOWN";
 }
@@ -65,13 +68,33 @@ void RoomCoverageMission::resetAll(Vec2 homeBase)
     collectedCount_ = 0;
     currentSearchTarget_.reset();
     activeArmTask_ = {};
+    standaloneVisualPick_ = false;
+    visualYawAligned_ = false;
+    visualSettleStartSec_ = -1.0;
+    liveCam_ = {};
+    visualPickStatus_ = "Idle";
 }
 
 void RoomCoverageMission::startCleanRoomMission()
 {
     stage_ = MissionStage::SEARCHING_ROOM;
+    standaloneVisualPick_ = false;
+    visualYawAligned_ = false;
+    visualSettleStartSec_ = -1.0;
     currentSearchTarget_.reset();
     activeArmTask_ = {};
+    visualPickStatus_ = "SLAM Room Sweep";
+}
+
+void RoomCoverageMission::startVisualPickTest()
+{
+    stage_ = MissionStage::VISUAL_PICK_TEST;
+    standaloneVisualPick_ = true;
+    visualYawAligned_ = false;
+    visualSettleStartSec_ = -1.0;
+    currentSearchTarget_.reset();
+    activeArmTask_ = {};
+    visualPickStatus_ = "Waiting for paper in camera...";
 }
 
 void RoomCoverageMission::stopImmediate()
@@ -79,19 +102,25 @@ void RoomCoverageMission::stopImmediate()
     stage_ = MissionStage::IDLE;
     manualCmd_ = {};
     activeArmTask_ = {};
+    standaloneVisualPick_ = false;
+    visualYawAligned_ = false;
+    visualSettleStartSec_ = -1.0;
     currentSearchTarget_.reset();
+    visualPickStatus_ = "Stopped";
 }
 
 void RoomCoverageMission::commandGoToPoint(Vec2 targetWorldMm)
 {
     clickGoal_ = targetWorldMm;
     stage_ = MissionStage::CLICK_GOAL;
+    standaloneVisualPick_ = false;
     activeArmTask_ = {};
 }
 
 void RoomCoverageMission::commandReturnToBase()
 {
     activePaperIdx_ = -1;
+    standaloneVisualPick_ = false;
     activeArmTask_ = {};
     stage_ = MissionStage::RETURNING_TO_BASE;
 }
@@ -100,6 +129,7 @@ void RoomCoverageMission::setManualDrive(DriveCmd cmd)
 {
     manualCmd_ = cmd;
     stage_ = MissionStage::MANUAL_WASD;
+    standaloneVisualPick_ = false;
     activeArmTask_ = {};
 }
 
@@ -153,6 +183,141 @@ int RoomCoverageMission::reportPaperWorld(Vec2 worldMm, double confidence)
     return item.id;
 }
 
+void RoomCoverageMission::reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec)
+{
+    if (!std::isfinite(xCm) || !std::isfinite(yCm)) return;
+    if (xCm < 2.0 || xCm > 150.0 || std::abs(yCm) > 100.0) return;
+
+    const bool wasFresh = liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.6);
+    if (!wasFresh)
+    {
+        visualFilteredXCm_ = xCm;
+        visualFilteredYCm_ = yCm;
+    }
+    else
+    {
+        // Light EMA smoothing to damp single-frame YOLO box jitter while staying fast at 16 Hz
+        visualFilteredXCm_ = 0.55 * visualFilteredXCm_ + 0.45 * xCm;
+        visualFilteredYCm_ = 0.55 * visualFilteredYCm_ + 0.45 * yCm;
+    }
+    liveCam_.valid = true;
+    liveCam_.xCm = xCm;
+    liveCam_.yCm = yCm;
+    liveCam_.confidence = confidence;
+    liveCam_.updatedAtSec = nowSec;
+}
+
+LiveCameraPaper RoomCoverageMission::liveCameraPaper(double nowSec) const
+{
+    LiveCameraPaper out = liveCam_;
+    if (!out.valid || (nowSec - out.updatedAtSec > 0.7))
+    {
+        out.valid = false;
+    }
+    return out;
+}
+
+DriveCmd RoomCoverageMission::computeVisualAlignStep(
+    const MotionTuning& tuning,
+    double nowSec,
+    bool& outReadyToPick,
+    double& outLockedDistCm)
+{
+    outReadyToPick = false;
+    outLockedDistCm = visualPickDistCm_;
+    DriveCmd cmd{};
+    cmd.closeApproach = true;
+
+    constexpr double CAM_STALE_SEC = 0.60;
+    constexpr double Y_ALIGN_ENTER_CM = 1.5;
+    constexpr double Y_ALIGN_EXIT_CM  = 2.6; // Hysteresis prevents rotate/drive chatter
+    constexpr double X_ALIGN_TOL_CM   = 1.5;
+    constexpr double SETTLE_REQ_SEC   = 0.35;
+
+    if (!liveCam_.valid || (nowSec - liveCam_.updatedAtSec > CAM_STALE_SEC))
+    {
+        visualSettleStartSec_ = -1.0;
+        visualPickStatus_ = "Waiting for paper in camera...";
+        return cmd; // Wheels stopped safely while searching/waiting for camera
+    }
+
+    const double xCm = visualFilteredXCm_;
+    const double yCm = visualFilteredYCm_;
+    const double xErr = xCm - visualPickDistCm_;
+
+    // Update rotate/drive phase hysteresis
+    if (!visualYawAligned_)
+    {
+        if (std::abs(yCm) <= Y_ALIGN_ENTER_CM)
+        {
+            visualYawAligned_ = true;
+        }
+    }
+    else if (std::abs(yCm) > Y_ALIGN_EXIT_CM)
+    {
+        visualYawAligned_ = false;
+    }
+
+    // Phase 1: Rotate in place until y -> 0 (y > 0 is robot RIGHT => rotate CW => omega < 0)
+    if (!visualYawAligned_)
+    {
+        visualSettleStartSec_ = -1.0;
+        const int maxSpin = std::min(108, tuning.maxTurnPwm);
+        int omegaCmd = static_cast<int>(std::lround(-yCm * 8.5));
+        if (omegaCmd > 0 && omegaCmd < 58) omegaCmd = 58;
+        if (omegaCmd < 0 && omegaCmd > -58) omegaCmd = -58;
+        cmd.omega = std::clamp(omegaCmd, -maxSpin, maxSpin);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Rotating to y=0 (x=%.1fcm, y=%+.1fcm)", xCm, yCm);
+        visualPickStatus_ = buf;
+        return cmd;
+    }
+
+    // Phase 2: Drive forward/backward until x -> visualPickDistCm_ (default 18.5 cm)
+    if (std::abs(xErr) > X_ALIGN_TOL_CM)
+    {
+        visualSettleStartSec_ = -1.0;
+        const int maxFwd = std::min(105, tuning.cruiseSpeedPwm);
+        int vxCmd = static_cast<int>(std::lround(xErr * 10.0));
+        if (vxCmd > 0 && vxCmd < 55) vxCmd = 55;
+        if (vxCmd < 0 && vxCmd > -55) vxCmd = -55;
+        cmd.vx = std::clamp(vxCmd, -maxFwd, maxFwd);
+
+        // Gentle steering trim if slightly off-center while advancing
+        if (std::abs(yCm) > 0.7)
+        {
+            cmd.omega = std::clamp(static_cast<int>(std::lround(-yCm * 16.0)), -34, 34);
+        }
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Driving to x=%.1fcm (x=%.1fcm, y=%+.1fcm)",
+                      visualPickDistCm_, xCm, yCm);
+        visualPickStatus_ = buf;
+        return cmd;
+    }
+
+    // Phase 3: Both y and x are inside tolerance -> hold stopped for 0.35s to settle, then PICK!
+    if (visualSettleStartSec_ < 0.0)
+    {
+        visualSettleStartSec_ = nowSec;
+    }
+    const double settledSec = nowSec - visualSettleStartSec_;
+    if (settledSec >= SETTLE_REQ_SEC)
+    {
+        outReadyToPick = true;
+        // Clamp final pick distance to verified ServoArm IK workspace [10..21 cm] with xOffsetCm=5cm
+        outLockedDistCm = std::clamp(xCm, 10.0, 21.0);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Aligned! Sending Arm PICK (%.1fcm)", outLockedDistCm);
+        visualPickStatus_ = buf;
+        return {};
+    }
+
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Settling %.2fs (x=%.1fcm, y=%+.1fcm)", settledSec, xCm, yCm);
+    visualPickStatus_ = buf;
+    return {};
+}
+
 bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
 {
     if (activeArmTask_.action == ArmActionType::NONE) return false;
@@ -161,12 +326,32 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
     if (stage_ == MissionStage::WAITING_ARM_PICKUP)
     {
         activeArmTask_ = {};
+        visualYawAligned_ = false;
+        visualSettleStartSec_ = -1.0;
+
+        if (standaloneVisualPick_)
+        {
+            standaloneVisualPick_ = false;
+            if (success)
+            {
+                ++collectedCount_;
+                visualPickStatus_ = "Picked OK! Arm HOLDING.";
+            }
+            else
+            {
+                visualPickStatus_ = "Arm PICK failed (check distance/IK).";
+            }
+            stage_ = MissionStage::IDLE;
+            return true;
+        }
+
         if (activePaperIdx_ >= 0 && activePaperIdx_ < static_cast<int>(papers_.size()))
         {
             auto& paper = papers_[activePaperIdx_];
             if (success)
             {
                 paper.state = PaperState::ACTIVE;
+                visualPickStatus_ = "Picked OK -> Returning to Base";
                 stage_ = MissionStage::RETURNING_TO_BASE;
             }
             else
@@ -174,6 +359,7 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
                 ++paper.failCount;
                 paper.state = (paper.failCount >= 2) ? PaperState::SKIPPED : PaperState::PENDING;
                 activePaperIdx_ = -1;
+                visualPickStatus_ = "Arm PICK failed -> Retrying sweep";
                 stage_ = MissionStage::SEARCHING_ROOM;
             }
         }
@@ -556,6 +742,42 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
     double nowSec)
 {
     MissionStep step{};
+
+    // Standalone Visual Align & Pick Test works even BEFORE LiDAR/SLAM is initialized!
+    if (stage_ == MissionStage::VISUAL_PICK_TEST)
+    {
+        bool readyToPick = false;
+        double lockedDistCm = visualPickDistCm_;
+        step.drive = computeVisualAlignStep(tuning, nowSec, readyToPick, lockedDistCm);
+        if (readyToPick)
+        {
+            activeArmTask_.taskId = nextArmTaskId_++;
+            activeArmTask_.action = ArmActionType::PICK_UP;
+            activeArmTask_.paperId = -1;
+            activeArmTask_.targetForwardMm = (lockedDistCm + 12.5) * 10.0;
+            activeArmTask_.targetLeftMm = 0.0;
+            activeArmTask_.targetDistFromUsCm = lockedDistCm;
+            armActionStartedSec_ = nowSec;
+            stage_ = MissionStage::WAITING_ARM_PICKUP;
+            step.drive = {};
+        }
+        step.stage = stage_;
+        step.coveragePercent = coveragePct_;
+        return step;
+    }
+
+    if (stage_ == MissionStage::WAITING_ARM_PICKUP && standaloneVisualPick_)
+    {
+        step.drive = {};
+        if (autoSimArm_ && (nowSec - armActionStartedSec_ >= 1.4))
+        {
+            completeArmTask(activeArmTask_.taskId, true);
+        }
+        step.stage = stage_;
+        step.coveragePercent = coveragePct_;
+        return step;
+    }
+
     if (!slam.isInitialized())
     {
         step.stage = stage_;
@@ -637,45 +859,75 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
         }
         else
         {
-            const Vec2 paperPos = papers_[activePaperIdx_].pos;
-            const auto approach = computePaperApproachPose(slam, nav, pose, paperPos, tuning.safetyRadiusMm);
-            if (!approach.has_value())
-            {
-                papers_[activePaperIdx_].state = PaperState::SKIPPED;
-                activePaperIdx_ = -1;
-                stage_ = MissionStage::SEARCHING_ROOM;
-            }
-            else
-            {
-                MotionTuning dockTuning = tuning;
-                dockTuning.arrivalPosTolMm = 32.0f;
-                dockTuning.arrivalYawTolDeg = 4.5f;
-                const bool closeZone = std::hypot(approach->x - pose.x, approach->y - pose.y) < 350.0;
-                auto navRes = nav.computeControl(
-                    slam, pose, {approach->x, approach->y}, approach->yaw, dockTuning, true, closeZone);
+            // When real calibrated camera sees a paper within close visual-servoing range (<= 45 cm),
+            // use closed-loop camera alignment (rotate y->0, then drive x->target) for mm-accurate pickup!
+            const bool useLiveVisualServo =
+                liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.50) &&
+                (liveCam_.xCm <= 45.0) && (std::abs(liveCam_.yCm) <= 28.0);
 
-                step.plannedPath = std::move(navRes.worldPath);
-                step.activeGoal = Vec2{approach->x, approach->y};
-
-                if (navRes.arrived)
+            if (useLiveVisualServo)
+            {
+                bool readyToPick = false;
+                double lockedDistCm = visualPickDistCm_;
+                step.drive = computeVisualAlignStep(tuning, nowSec, readyToPick, lockedDistCm);
+                step.activeGoal = papers_[activePaperIdx_].pos;
+                if (readyToPick)
                 {
-                    // Compute exact body-frame coordinates of the paper for the 4-DOF arm!
-                    const double dx = paperPos.x - pose.x;
-                    const double dy = paperPos.y - pose.y;
-                    const double c = std::cos(pose.yaw);
-                    const double s = std::sin(pose.yaw);
                     activeArmTask_.taskId = nextArmTaskId_++;
                     activeArmTask_.action = ArmActionType::PICK_UP;
                     activeArmTask_.paperId = papers_[activePaperIdx_].id;
-                    activeArmTask_.targetForwardMm =  c * dx + s * dy;
-                    activeArmTask_.targetLeftMm    = -s * dx + c * dy;
+                    activeArmTask_.targetForwardMm = (lockedDistCm + 12.5) * 10.0;
+                    activeArmTask_.targetLeftMm = 0.0;
+                    activeArmTask_.targetDistFromUsCm = lockedDistCm;
                     armActionStartedSec_ = nowSec;
                     stage_ = MissionStage::WAITING_ARM_PICKUP;
                     step.drive = {};
                 }
+            }
+            else
+            {
+                const Vec2 paperPos = papers_[activePaperIdx_].pos;
+                const auto approach = computePaperApproachPose(slam, nav, pose, paperPos, tuning.safetyRadiusMm);
+                if (!approach.has_value())
+                {
+                    papers_[activePaperIdx_].state = PaperState::SKIPPED;
+                    activePaperIdx_ = -1;
+                    stage_ = MissionStage::SEARCHING_ROOM;
+                }
                 else
                 {
-                    step.drive = navRes.cmd;
+                    MotionTuning dockTuning = tuning;
+                    dockTuning.arrivalPosTolMm = 32.0f;
+                    dockTuning.arrivalYawTolDeg = 4.5f;
+                    const bool closeZone = std::hypot(approach->x - pose.x, approach->y - pose.y) < 350.0;
+                    auto navRes = nav.computeControl(
+                        slam, pose, {approach->x, approach->y}, approach->yaw, dockTuning, true, closeZone);
+
+                    step.plannedPath = std::move(navRes.worldPath);
+                    step.activeGoal = Vec2{approach->x, approach->y};
+
+                    if (navRes.arrived)
+                    {
+                        // Compute exact body-frame coordinates of the paper for the 4-DOF arm!
+                        const double dx = paperPos.x - pose.x;
+                        const double dy = paperPos.y - pose.y;
+                        const double c = std::cos(pose.yaw);
+                        const double s = std::sin(pose.yaw);
+                        const double fwdMm = c * dx + s * dy;
+                        activeArmTask_.taskId = nextArmTaskId_++;
+                        activeArmTask_.action = ArmActionType::PICK_UP;
+                        activeArmTask_.paperId = papers_[activePaperIdx_].id;
+                        activeArmTask_.targetForwardMm = fwdMm;
+                        activeArmTask_.targetLeftMm    = -s * dx + c * dy;
+                        activeArmTask_.targetDistFromUsCm = std::clamp((fwdMm * 0.1) - 12.5, 10.0, 21.0);
+                        armActionStartedSec_ = nowSec;
+                        stage_ = MissionStage::WAITING_ARM_PICKUP;
+                        step.drive = {};
+                    }
+                    else
+                    {
+                        step.drive = navRes.cmd;
+                    }
                 }
             }
         }
@@ -729,8 +981,9 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
                 activeArmTask_.taskId = nextArmTaskId_++;
                 activeArmTask_.action = ArmActionType::UNLOAD;
                 activeArmTask_.paperId = papers_[activePaperIdx_].id;
-                activeArmTask_.targetForwardMm = 200.0;
+                activeArmTask_.targetForwardMm = 285.0;
                 activeArmTask_.targetLeftMm = 0.0;
+                activeArmTask_.targetDistFromUsCm = 16.0;
                 armActionStartedSec_ = nowSec;
                 stage_ = MissionStage::WAITING_ARM_UNLOAD;
             }

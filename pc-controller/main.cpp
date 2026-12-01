@@ -41,6 +41,13 @@ struct SystemRuntime
 
     EspLiveStatus simTelemetry{};
     double lastLocatedSec = -1.0;
+    double currentTimeSec = 0.0;
+
+    // Hardware arm UDP handshake tracking (real robot mode)
+    uint32_t hwArmTaskId = 0;
+    bool hwArmSawBusy = false;
+    double hwArmSentAtSec = -100.0;
+    double hwArmLastRetrySec = -100.0;
 };
 
 std::string encodeMapRle(const FastSlam2D& slam, const RoomCoverageMission& mission,
@@ -254,13 +261,24 @@ int main(int argc, char** argv)
                << ",\"sign\":[" << static_cast<int>(esp.sign[0]) << "," << static_cast<int>(esp.sign[1]) << ","
                                 << static_cast<int>(esp.sign[2]) << "," << static_cast<int>(esp.sign[3]) << "]"
                << ",\"us\":[" << esp.usMm[0] << "," << esp.usMm[1] << "," << esp.usMm[2] << "]"
+               << ",\"armStatus\":" << static_cast<int>(esp.armStatus)
                << ",\"sec\":[" << esp.sectorMm[0] << "," << esp.sectorMm[1] << ","
                                << esp.sectorMm[2] << "," << esp.sectorMm[3] << "," << esp.sectorMm[4] << "]}"
+               << ",\"autoSimArm\":" << (rt.mission.autoSimulateArm() ? "true" : "false")
+               << ",\"visualPickDistCm\":" << rt.mission.visualPickDistCm()
+               << ",\"visualPickStatus\":\"" << rt.mission.visualPickStatus() << "\""
+               << ",\"liveCam\":";
+            const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
+            js << "{\"valid\":" << (lc.valid ? "true" : "false")
+               << ",\"xCm\":" << lc.xCm
+               << ",\"yCm\":" << lc.yCm
+               << ",\"conf\":" << lc.confidence << "}"
                << ",\"armTask\":{\"taskId\":" << rt.mission.currentArmTask().taskId
                << ",\"action\":" << static_cast<int>(rt.mission.currentArmTask().action)
                << ",\"paperId\":" << rt.mission.currentArmTask().paperId
                << ",\"forwardMm\":" << rt.mission.currentArmTask().targetForwardMm
-               << ",\"leftMm\":" << rt.mission.currentArmTask().targetLeftMm << "}"
+               << ",\"leftMm\":" << rt.mission.currentArmTask().targetLeftMm
+               << ",\"distFromUsCm\":" << rt.mission.currentArmTask().targetDistFromUsCm << "}"
                << ",\"map\":{\"c0\":" << c0 << ",\"r0\":" << r0 << ",\"w\":" << w << ",\"h\":" << h
                << ",\"rle\":\"" << rle << "\"}";
 
@@ -302,8 +320,23 @@ int main(int argc, char** argv)
             int id = -1;
             const auto fwd = jsonNumber(body, "forward_mm");
             const auto left = jsonNumber(body, "left_mm");
+            const auto camX = jsonNumber(body, "cam_x_cm");
+            const auto camY = jsonNumber(body, "cam_y_cm");
+            const bool isNearest = jsonBool(body, "is_nearest").value_or(true);
             const auto mx = jsonNumber(body, "map_x_mm");
             const auto my = jsonNumber(body, "map_y_mm");
+
+            if (isNearest)
+            {
+                if (camX.has_value() && camY.has_value())
+                {
+                    rt.mission.reportLiveCameraPaper(*camX, *camY, conf, rt.currentTimeSec);
+                }
+                else if (fwd.has_value() && left.has_value())
+                {
+                    rt.mission.reportLiveCameraPaper((*fwd - 125.0) * 0.1, -(*left) * 0.1, conf, rt.currentTimeSec);
+                }
+            }
 
             if (fwd.has_value() && left.has_value())
             {
@@ -360,11 +393,46 @@ int main(int argc, char** argv)
             {
                 rt.mission.stopImmediate();
                 rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
                 udp.sendOneShotCommand(2); // NET_CMD_STOP
             }
             else if (cmd == "start_mission")
             {
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before mission
                 rt.mission.startCleanRoomMission();
+            }
+            else if (cmd == "visual_pick_test")
+            {
+                rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before test
+                rt.mission.startVisualPickTest();
+            }
+            else if (cmd == "arm_direct")
+            {
+                const std::string act = jsonString(body, "action").value_or("");
+                const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
+                const double defaultDist = lc.valid ? std::clamp(lc.xCm, 10.0, 21.0) : rt.mission.visualPickDistCm();
+                const double distCm = std::clamp(jsonNumber(body, "distCm").value_or(defaultDist), 8.0, 25.0);
+                const int16_t distMm = static_cast<int16_t>(std::lround(distCm * 10.0));
+
+                rt.mission.stopImmediate();
+                rt.activePath.clear();
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+
+                if (act == "pick")       udp.sendArmCommand(1, distMm, 0);
+                else if (act == "drop")  udp.sendArmCommand(2, distMm, 0);
+                else if (act == "park")  udp.sendArmCommand(3, 0, 0);
+                else if (act == "open")  udp.sendArmCommand(4, 0, 0);
+                else if (act == "close") udp.sendArmCommand(5, 0, 0);
+                else if (act == "ready") udp.sendArmCommand(6, 0, 0);
+                else if (act == "relax") udp.sendArmCommand(7, 0, 0);
+                else if (act == "clear") udp.sendArmCommand(0, 0, 0);
             }
             else if (cmd == "return_base")
             {
@@ -382,6 +450,7 @@ int main(int argc, char** argv)
             {
                 udp.sendOneShotCommand(2); // Stop real robot before switching
                 rt.simMode = true;
+                rt.mission.setAutoSimulateArm(true);
                 rt.slam.reset();
                 rt.mission.resetAll({0.0, 0.0});
                 rt.simulator.resetScenario();
@@ -393,6 +462,9 @@ int main(int argc, char** argv)
                 const std::string ip = jsonString(body, "ip").value_or("");
                 udp.setTargetIp(ip);
                 rt.simMode = false;
+                rt.mission.setAutoSimulateArm(false); // Real 4-DOF arm active by default on real robot!
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
                 rt.slam.reset();
                 rt.mission.resetAll({0.0, 0.0});
                 rt.latestScanWorld.clear();
@@ -436,6 +508,7 @@ int main(int argc, char** argv)
                 if (auto v = jsonNumber(body, "lidarOffsetDeg")) rt.lidarOffsetDeg = *v;
                 if (auto v = jsonBool(body, "autoSimArm"))    rt.mission.setAutoSimulateArm(*v);
                 if (auto v = jsonNumber(body, "armStandOffMm")) rt.mission.setArmStandOffMm(*v);
+                if (auto v = jsonNumber(body, "visualPickDistCm")) rt.mission.setVisualPickDistCm(*v);
                 if (auto v = jsonNumber(body, "camMaxMm"))    rt.mission.cameraConfig().maxDistMm = *v;
             }
 
@@ -485,6 +558,7 @@ int main(int argc, char** argv)
         prevTime = now;
 
         std::lock_guard<std::mutex> lk(rt.mtx);
+        rt.currentTimeSec = nowSec;
 
         if (rt.simMode)
         {
@@ -557,14 +631,78 @@ int main(int argc, char** argv)
             rt.mappedTurnBlocked = stepOut.mappedTurnBlocked;
             rt.activePath = stepOut.plannedPath;
 
-            if (rt.mission.stage() == MissionStage::IDLE || rt.mission.stage() == MissionStage::MISSION_COMPLETE)
+            const bool waitingHwArm =
+                !rt.mission.autoSimulateArm() &&
+                (rt.mission.stage() == MissionStage::WAITING_ARM_PICKUP ||
+                 rt.mission.stage() == MissionStage::WAITING_ARM_UNLOAD);
+
+            if (waitingHwArm)
             {
-                // Keep UDP link alive with zero-velocity ping so discovery & live telemetry stay active!
-                udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
+                const auto task = rt.mission.currentArmTask();
+                if (task.taskId != 0)
+                {
+                    const uint8_t udpAction = (task.action == ArmActionType::PICK_UP) ? 1 : 2;
+                    const int16_t distMm = static_cast<int16_t>(
+                        std::lround(std::clamp(task.targetDistFromUsCm, 10.0, 21.0) * 10.0));
+
+                    if (task.taskId != rt.hwArmTaskId)
+                    {
+                        udp.sendArmCommand(udpAction, distMm, 0);
+                        rt.hwArmTaskId = task.taskId;
+                        rt.hwArmSawBusy = false;
+                        rt.hwArmSentAtSec = nowSec;
+                        rt.hwArmLastRetrySec = nowSec;
+                    }
+                    else
+                    {
+                        if (esp.armStatus == 1)
+                        {
+                            rt.hwArmSawBusy = true;
+                        }
+
+                        if (!rt.hwArmSawBusy && (nowSec - rt.hwArmLastRetrySec >= 0.25) &&
+                            (nowSec - rt.hwArmSentAtSec <= 2.0))
+                        {
+                            udp.sendArmCommand(udpAction, distMm, 0);
+                            rt.hwArmLastRetrySec = nowSec;
+                        }
+                        else if ((rt.hwArmSawBusy || (nowSec - rt.hwArmSentAtSec >= 0.35)) &&
+                                 (esp.armStatus == 2 || esp.armStatus == 3))
+                        {
+                            const bool ok = (esp.armStatus == 2);
+                            rt.mission.completeArmTask(task.taskId, ok);
+                            udp.sendArmCommand(0, 0, 0); // Reset ESP32 armStatus to IDLE
+                            rt.hwArmTaskId = 0;
+                            rt.hwArmSawBusy = false;
+                        }
+                        else if (nowSec - rt.hwArmSentAtSec >= 38.0)
+                        {
+                            rt.mission.completeArmTask(task.taskId, false);
+                            udp.sendArmCommand(0, 0, 0);
+                            rt.hwArmTaskId = 0;
+                            rt.hwArmSawBusy = false;
+                        }
+                        else
+                        {
+                            // Keep telemetry alive with zero-velocity ping while arm executes
+                            udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
+                        }
+                    }
+                }
             }
             else
             {
-                udp.sendDrive(rt.latestCmd, rt.pidMode, rt.lidarOffsetDeg);
+                rt.hwArmTaskId = 0;
+                rt.hwArmSawBusy = false;
+                if (rt.mission.stage() == MissionStage::IDLE || rt.mission.stage() == MissionStage::MISSION_COMPLETE)
+                {
+                    // Keep UDP link alive with zero-velocity ping so discovery & live telemetry stay active!
+                    udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
+                }
+                else
+                {
+                    udp.sendDrive(rt.latestCmd, rt.pidMode, rt.lidarOffsetDeg);
+                }
             }
         }
     }

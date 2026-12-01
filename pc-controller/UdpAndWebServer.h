@@ -88,6 +88,7 @@ struct EspLiveStatus
     int64_t usReceivedAt[3]{}; // Host monotonic microseconds of the last new event
     uint16_t sectorMm[5]{9999, 9999, 9999, 9999, 9999};
     uint8_t safetyFlags = 0;
+    uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
     int8_t rssi = 0;
 };
 
@@ -108,6 +109,7 @@ public:
 
     void sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDeg);
     void sendOneShotCommand(uint8_t cmdType, uint8_t flags = 0, uint8_t armAction = 0);
+    void sendArmCommand(uint8_t armAction, int16_t distMm = 0, int16_t heightMm = 0);
 
     bool popCompletedScan(std::vector<RawLidarSample>& outScan);
     EspLiveStatus status() const;

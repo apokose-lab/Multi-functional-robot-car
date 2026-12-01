@@ -222,6 +222,16 @@ void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags, uint8_t ar
     transmitPacket(pkt);
 }
 
+void EspUdpClient::sendArmCommand(uint8_t armAction, int16_t distMm, int16_t heightMm)
+{
+    UdpCmdPacket pkt{};
+    pkt.cmdType = 5; // NET_CMD_ARM
+    pkt.armAction = armAction;
+    pkt.vx = distMm;
+    pkt.vy = heightMm;
+    transmitPacket(pkt);
+}
+
 void EspUdpClient::rxLoop()
 {
 #ifdef _WIN32
@@ -281,6 +291,7 @@ void EspUdpClient::rxLoop()
                 }
                 status_.lidarHz = tel.lidarHz10 * 0.1;
                 status_.safetyFlags = tel.safetyFlags;
+                status_.armStatus = tel.armStatus;
                 status_.rssi = tel.wifiRssi;
                 for (int i = 0; i < 4; ++i)
                 {

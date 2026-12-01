@@ -41,7 +41,7 @@ struct NetCommandPacket
     uint8_t  pidMode = 0;
     uint8_t  flags = 0;
     int16_t  lidarOffsetDeg10 = 0;
-    uint8_t  armAction = 0; // 0=NONE, 1=PICK_UP, 2=UNLOAD, 3=HOME
+    uint8_t  armAction = 0; // 0=CLEAR, 1=PICK(vx=distMm,vy=hMm), 2=DROP(vx=distMm), 3=PARK, 4=OPEN, 5=CLOSE, 6=READY, 7=RELAX
     uint8_t  checksum = 0;
 };
 

@@ -38,7 +38,7 @@ struct ArmGeometryConfig {
 
     // Mounting offsets relative to ground and front ultrasonic sensor (in cm)
     float zBaseCm              = 7.2f;   // Height from floor up to J1 pivot axis (72 mm)
-    float xOffsetCm            = 0.0f;   // Horizontal offset from J1 pivot to front US face
+    float xOffsetCm            = 5.0f;   // Horizontal offset from J1 pivot to front US face (J1 is 5 cm behind US)
                                          // Formula: x_from_J1 = sensorDistanceCm + xOffsetCm
                                          // (+value if front US is ahead of J1, -value if behind)
 
@@ -46,7 +46,7 @@ struct ArmGeometryConfig {
     float defaultPickHeightCm  = 3.0f;   // Default object grasp height above floor when height <= 0 (30 mm)
     float approachFromVertDeg  = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
                                          // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
-    float pitchSearchWindowDeg = 20.0f;  // Fallback +/- pitch search window if exact angle exceeds a joint limit
+    float pitchSearchWindowDeg = 25.0f;  // Fallback +/- pitch search window if exact angle exceeds a joint limit
     float hoverLiftJ1Deg       = 18.0f;  // J1 upward lift (deg) above target before descending / after grasping
     float minJointClearanceCm  = 1.5f;   // Minimum allowed height of J2/J3 joints above ground during IK
 
@@ -93,10 +93,10 @@ public:
     static constexpr float    MG90S_MAX_US   = 2400.0f;
 
     // Gripper limits & presets (modify GRIP_OPEN here; auto-release tracks it automatically)
-    static constexpr float GRIP_MIN   = 35.0f;
-    static constexpr float GRIP_MAX   = 80.0f;
-    static constexpr float GRIP_CLOSE = 35.0f;
-    static constexpr float GRIP_OPEN  = 80.0f;
+    static constexpr float GRIP_MIN   = 30.0f;
+    static constexpr float GRIP_MAX   = 90.0f;
+    static constexpr float GRIP_CLOSE = 30.0f;
+    static constexpr float GRIP_OPEN  = 90.0f;
 
     // Ready (unfolded) & Park (rest / auto-release) presets
     static constexpr float READY_J1 = 90.0f;

@@ -52,6 +52,17 @@ struct ArmTaskInfo
     // so the friend's 4-DOF arm inverse kinematics can grab with millimeter precision!
     double targetForwardMm = 230.0;
     double targetLeftMm = 0.0;
+    // Exact distance from front ultrasonic sensor face (cm) for ServoArm::cmdPick/cmdDrop
+    double targetDistFromUsCm = 18.5;
+};
+
+struct LiveCameraPaper
+{
+    bool valid = false;
+    double xCm = 0.0;       // Forward distance from front ultrasonic sensor (cm)
+    double yCm = 0.0;       // Lateral offset from robot centerline (cm, +RIGHT, -LEFT)
+    double confidence = 0.0;
+    double updatedAtSec = -100.0;
 };
 
 enum class MissionStage : uint8_t
@@ -64,7 +75,8 @@ enum class MissionStage : uint8_t
     WAITING_ARM_PICKUP  = 5,
     RETURNING_TO_BASE   = 6,
     WAITING_ARM_UNLOAD  = 7,
-    MISSION_COMPLETE    = 8
+    MISSION_COMPLETE    = 8,
+    VISUAL_PICK_TEST    = 9
 };
 
 const char* stageDisplayName(MissionStage st);
@@ -82,6 +94,7 @@ public:
 
     // Mode switches from Dashboard / API
     void startCleanRoomMission();
+    void startVisualPickTest();
     void stopImmediate();
     void commandGoToPoint(Vec2 targetWorldMm);
     void commandReturnToBase();
@@ -90,6 +103,8 @@ public:
     // Friend's Camera Integration API hooks
     int reportPaperRelative(Pose2D robotPose, double forwardMm, double leftMm, double confidence = 0.9);
     int reportPaperWorld(Vec2 worldMm, double confidence = 0.95);
+    void reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec);
+    LiveCameraPaper liveCameraPaper(double nowSec) const;
 
     // Friend's 4-DOF Robotic Arm Integration API hooks
     ArmTaskInfo currentArmTask() const { return activeArmTask_; }
@@ -127,6 +142,15 @@ public:
     void setArmStandOffMm(double mm) { armStandOffMm_ = std::clamp(mm, 150.0, 400.0); }
     double armStandOffMm() const { return armStandOffMm_; }
 
+    void setVisualPickDistCm(double cm)
+    {
+        visualPickDistCm_ = std::clamp(cm, 12.0, 21.0);
+        // Keep SLAM stand-off synced (robot center to front US sensor is ~12.5 cm)
+        armStandOffMm_ = std::clamp((visualPickDistCm_ + 12.5) * 10.0, 150.0, 400.0);
+    }
+    double visualPickDistCm() const { return visualPickDistCm_; }
+    const std::string& visualPickStatus() const { return visualPickStatus_; }
+
     int collectedCount() const { return collectedCount_; }
     double coveragePercent() const { return coveragePct_; }
     const std::vector<PaperItem>& papers() const { return papers_; }
@@ -147,13 +171,26 @@ private:
         Pose2D robotPose,
         Vec2 paperPos,
         float safetyRadiusMm) const;
+    DriveCmd computeVisualAlignStep(
+        const MotionTuning& tuning,
+        double nowSec,
+        bool& outReadyToPick,
+        double& outLockedDistCm);
 
     MissionStage stage_ = MissionStage::IDLE;
     Vec2 homeBase_{0.0, 0.0};
     CameraFovConfig camCfg_{};
     double armStandOffMm_ = 230.0;   // Distance from robot center to paper grab point
+    double visualPickDistCm_ = 18.5; // Target visual-servo pickup distance from front US sensor (cm)
     double baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
     bool autoSimArm_ = true;          // Default ON for effortless solo testing; uncheck when real arm connected!
+    bool standaloneVisualPick_ = false;
+    bool visualYawAligned_ = false;
+    double visualSettleStartSec_ = -1.0;
+    double visualFilteredXCm_ = 18.5;
+    double visualFilteredYCm_ = 0.0;
+    LiveCameraPaper liveCam_{};
+    std::string visualPickStatus_ = "Idle";
 
     std::vector<uint8_t> inspected_;
     double coveragePct_ = 0.0;

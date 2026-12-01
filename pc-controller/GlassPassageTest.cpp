@@ -175,6 +175,95 @@ int runGlassPassageTest()
     ok &= check(noSpikeWall && noSingleScanGhost,
                 "Isolated 1-ray spike and single-scan glitch create zero phantom walls");
 
+    // 17. Returning to Base from alcove near Cabinet #2 rotates cleanly onto path instead of strafe ping-ponging
+    VirtualRoomSimulator sim;
+    const auto& simBoxes = sim.obstacles();
+    auto castSimRay = [&](Vec2 origin, double worldAng) {
+        const double dx = std::cos(worldAng), dy = std::sin(worldAng);
+        double bestT = 11800.0;
+        for (const auto& b : simBoxes)
+        {
+            double tmin = 0.0, tmax = bestT;
+            if (std::abs(dx) < 1e-9) { if (origin.x < b.minX || origin.x > b.maxX) continue; }
+            else {
+                double t1 = (b.minX - origin.x) / dx, t2 = (b.maxX - origin.x) / dx;
+                if (t1 > t2) std::swap(t1, t2);
+                tmin = std::max(tmin, t1); tmax = std::min(tmax, t2);
+                if (tmin > tmax) continue;
+            }
+            if (std::abs(dy) < 1e-9) { if (origin.y < b.minY || origin.y > b.maxY) continue; }
+            else {
+                double t1 = (b.minY - origin.y) / dy, t2 = (b.maxY - origin.y) / dy;
+                if (t1 > t2) std::swap(t1, t2);
+                tmin = std::max(tmin, t1); tmax = std::min(tmax, t2);
+                if (tmin > tmax) continue;
+            }
+            if (tmin > 1.0 && tmin < bestT) bestT = tmin;
+        }
+        return bestT;
+    };
+    const Pose2D stallPose{2877.0, -915.0, 141.5 * PI / 180.0};
+    FastSlam2D alcoveSlam;
+    alcoveSlam.reset(stallPose);
+    std::vector<RawLidarSample> alcoveScan;
+    alcoveScan.reserve(360);
+    for (int deg = 0; deg < 360; ++deg)
+    {
+        const double d = castSimRay({stallPose.x, stallPose.y}, stallPose.yaw - deg * (PI / 180.0));
+        alcoveScan.push_back({double(deg), d});
+    }
+    alcoveSlam.processScan(alcoveScan);
+    alcoveSlam.processScan(alcoveScan);
+    const uint16_t stallUs[3]{250, 590, 640};
+    alcoveSlam.integrateUltrasonicObstacles(stallPose, stallUs);
+    alcoveSlam.integrateUltrasonicObstacles(stallPose, stallUs);
+
+    MotionTuning simTuning{};
+    simTuning.cruiseSpeedPwm = 185;
+    simTuning.maxTurnPwm = 165;
+    const auto firstAlcoveCmd = nav.computeControl(alcoveSlam, stallPose, {0.0, 0.0}, 0.0, simTuning);
+    Pose2D rp = stallPose;
+    bool alcoveClear = true;
+    for (int tick = 0; tick < 1000 && rp.x >= 1800.0 && alcoveClear; ++tick)
+    {
+        if (tick > 0 && tick % 4 == 0)
+        {
+            std::vector<RawLidarSample> liveScan;
+            liveScan.reserve(360);
+            for (int deg = 0; deg < 360; ++deg)
+            {
+                const double d = castSimRay({rp.x, rp.y}, rp.yaw - deg * (PI / 180.0));
+                liveScan.push_back({double(deg), d});
+            }
+            alcoveSlam.processScan(liveScan);
+        }
+        const auto next = nav.computeControl(alcoveSlam, rp, {0.0, 0.0}, 0.0, simTuning);
+        const double cy = std::cos(rp.yaw), sy = std::sin(rp.yaw);
+        constexpr double travel = 0.025 * 364.4 / 255.0;
+        const double vxBody = next.cmd.vx;
+        const double vyBody = next.cmd.vy * 0.90;
+        rp.x += travel * (cy * vxBody - sy * vyBody);
+        rp.y += travel * (sy * vxBody + cy * vyBody);
+        rp.yaw = wrapAngle(rp.yaw + travel * next.cmd.omega / 160.0);
+        for (const auto& b : simBoxes)
+        {
+            const double cx = std::clamp(rp.x, b.minX, b.maxX);
+            const double cyb = std::clamp(rp.y, b.minY, b.maxY);
+            if (std::hypot(rp.x - cx, rp.y - cyb) < 125.0) alcoveClear = false;
+        }
+    }
+    const bool alcoveOk = firstAlcoveCmd.hasPath && firstAlcoveCmd.cmd.omega != 0 &&
+                          firstAlcoveCmd.cmd.vy == 0 && alcoveClear && rp.x < 1800.0;
+    if (!alcoveOk)
+    {
+        std::cout << "  diag17: hasPath=" << firstAlcoveCmd.hasPath
+                  << " cmd=(" << firstAlcoveCmd.cmd.vx << "," << firstAlcoveCmd.cmd.vy << "," << firstAlcoveCmd.cmd.omega << ")"
+                  << " clear=" << alcoveClear
+                  << " endPose=(" << rp.x << "," << rp.y << "," << rp.yaw << ")\n";
+    }
+    ok &= check(alcoveOk,
+                "Alcove return rotates cleanly onto path without close-panel strafe ping-pong");
+
     return ok ? 0 : 1;
 }
 

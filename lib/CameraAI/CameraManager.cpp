@@ -46,12 +46,12 @@ bool CameraManager::begin() {
     config.pin_pwdn = PWDN_GPIO_NUM;
     config.pin_reset = RESET_GPIO_NUM;
 
-    config.xclk_freq_hz = 20000000;
+    config.xclk_freq_hz = 16000000;
     config.pixel_format = PIXFORMAT_JPEG;
 
-    config.frame_size = FRAMESIZE_QVGA;
-    config.jpeg_quality = 18;
-    config.fb_count = 2;
+    config.frame_size = FRAMESIZE_VGA;
+    config.jpeg_quality = 11;
+    config.fb_count = 3;
 
     config.fb_location = CAMERA_FB_IN_PSRAM;
     config.grab_mode = CAMERA_GRAB_LATEST;
@@ -59,6 +59,15 @@ bool CameraManager::begin() {
     if (esp_camera_init(&config) != ESP_OK) {
         Serial.println("Camera initialization failed!");
         return false;
+    }
+
+    sensor_t* sensor = esp_camera_sensor_get();
+    if (sensor != nullptr) {
+        // Toggle OV3660 default horizontal mirror so both browser and YOLO receive a normal view
+        const int prevMirror = sensor->status.hmirror;
+        const int newMirror = prevMirror ? 0 : 1;
+        sensor->set_hmirror(sensor, newMirror);
+        Serial.printf("Camera hmirror changed: %d -> %d\n", prevMirror, newMirror);
     }
 
     Serial.println("Camera initialized successfully!");

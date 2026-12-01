@@ -1084,26 +1084,6 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
         return out;
     }
 
-    // A close panel can cause firmware to remove vx from a diagonal command,
-    // leaving too little vy to overcome roller friction. Clear its edge first.
-    const double frontTravel = closeApproach ? 105.0 : 190.0;
-    if (forwardGoal > frontTravel && bodyFwd > 0 && slam.obstacleClearanceMm(
-            slam.worldToCell({currentPose.x, currentPose.y})) < 400.0 &&
-        !translationFits(slam, currentPose, {currentPose.x+c*frontTravel, currentPose.y+s*frontTravel}, false))
-    {
-        const double preferred = (std::abs(bodyLeft) > 15.0 ? bodyLeft : leftGoal) >= 0 ? 1 : -1;
-        for (double sign : {preferred, -preferred})
-            for (double offset : {75.0, 125.0, 175.0, 225.0, 300.0, 400.0})
-            {
-                const Vec2 side{currentPose.x - s * sign * offset, currentPose.y + c * sign * offset};
-                const Pose2D shifted{side.x, side.y, currentPose.yaw};
-                if (!translationFits(slam, currentPose, side) ||
-                    !translationFits(slam, shifted, {side.x+c*frontTravel, side.y+s*frontTravel})) continue;
-                out.cmd = {0, int(sign)*tuning.approachSpeedPwm, 0, closeApproach};
-                return out;
-            }
-    }
-
     // Desired heading: keep 0-deg Front Ultrasonic + 64-deg Camera aimed along path while cruising,
     // and blend into goalYawRad only inside final 240mm docking zone!
     double desiredYaw = std::atan2(dy, dx);
@@ -1112,16 +1092,18 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
         desiredYaw = *goalYawRad;
     }
     const double yawErr = wrapAngle(desiredYaw - currentPose.yaw);
+    const GridCell curCell = slam.worldToCell({currentPose.x, currentPose.y});
+    const float curClear = slam.obstacleClearanceMm(curCell);
+    const bool turnBlockedBySonar = slam.sonarBlocksTurn(currentPose);
 
-    // Nose-First Cruise Alignment (28 deg threshold instead of 75 deg):
-    // Prevents driving unguarded 45-deg corners blindly into glass or chair legs!
-    if (distToGoal > 260.0 && std::abs(yawErr) > (28.0 * PI / 180.0))
+    // 1. Rotate toward the planned path FIRST whenever misaligned (> 22 deg) and free to spin!
+    //    Prevents pointless left-right strafing when the nose happens to face an obstacle.
+    if (distToGoal > 240.0 && std::abs(yawErr) > (22.0 * PI / 180.0) && !turnBlockedBySonar)
     {
         const int spin = (yawErr > 0.0) ? tuning.maxTurnPwm : -tuning.maxTurnPwm;
-        const GridCell curCell = slam.worldToCell({currentPose.x, currentPose.y});
-        if (slam.obstacleClearanceMm(curCell) < 185.0f)
+        if (curClear < 185.0f)
         {
-            // Too close to a corner/wall to spin blindly: blend a gentle clearance-increasing push
+            // Close to a wall/corner: blend a gentle clearance-increasing push while turning
             double gx = 0.0, gy = 0.0;
             for (int r = -1; r <= 1; ++r)
             {
@@ -1147,6 +1129,30 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
         }
         out.cmd = {0, 0, spin, closeApproach};
         return out;
+    }
+
+    // 2. Close-panel edge clearance: only used when heading is already aligned (<= 22 deg) or
+    //    when close side glass blocks in-place rotation, and forward translation clips an edge.
+    const double frontTravel = closeApproach ? 105.0 : 190.0;
+    if (forwardGoal > frontTravel && bodyFwd > 0 && curClear < 380.0f &&
+        !translationFits(slam, currentPose, {currentPose.x + c * frontTravel, currentPose.y + s * frontTravel}, false))
+    {
+        const double preferred = (std::abs(bodyLeft) > 2.0 ? bodyLeft : leftGoal) >= 0.0 ? 1.0 : -1.0;
+        const int steerOmega = turnBlockedBySonar
+            ? 0
+            : std::clamp(static_cast<int>(std::lround(yawErr * 120.0)), -tuning.maxTurnPwm, tuning.maxTurnPwm);
+        for (double sign : {preferred, -preferred})
+        {
+            for (double offset : {75.0, 125.0, 175.0, 225.0, 300.0, 400.0})
+            {
+                const Vec2 side{currentPose.x - s * sign * offset, currentPose.y + c * sign * offset};
+                const Pose2D shifted{side.x, side.y, currentPose.yaw};
+                if (!translationFits(slam, currentPose, side) ||
+                    !translationFits(slam, shifted, {side.x + c * frontTravel, side.y + s * frontTravel})) continue;
+                out.cmd = {0, static_cast<int>(sign) * tuning.approachSpeedPwm, steerOmega, closeApproach};
+                return out;
+            }
+        }
     }
 
     // Smooth deceleration ramp inside final 320mm

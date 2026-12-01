@@ -219,44 +219,164 @@ static constexpr unsigned long REMOTE_WATCHDOG_MS = 900;
 
 static uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
 static uint8_t pendingArmAction = 0;
+static bool armSawBusy = false;
 static unsigned long armStartedMs = 0;
 
-static void startArmHook(uint8_t action, unsigned long now)
+static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
 {
+    const uint8_t action = cmd.armAction;
     if (action == 0)
     {
         armStatus = 0;
         pendingArmAction = 0;
+        armSawBusy = false;
+        if (currentMode == MODE_ARM_ACTION)
+        {
+            currentMode = MODE_STOPPED;
+        }
         return;
     }
+
+    // Ignore duplicate UDP retries while the same arm action is already executing
+    if (armStatus == 1 && pendingArmAction == action)
+    {
+        return;
+    }
+
     pendingArmAction = action;
     armStatus = 1; // BUSY
+    armSawBusy = false;
     armStartedMs = now;
+    activeCmd = {};
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
+
     if (action == 1)
     {
-        wheels.armPick(constrain(ultrasonics.clearanceMm(0) * 0.1f, 8.0f, 30.0f));
+        // Camera-measured distance from front US sensor (mm) passed in cmd.vx; optional height (mm) in cmd.vy
+        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 18.5f;
+        const float heightCm = (cmd.vy > 0) ? constrain(cmd.vy * 0.1f, 1.0f, 15.0f) : -1.0f;
+        if (heightCm > 0.0f)
+        {
+            wheels.armPickAt(distCm, heightCm);
+        }
+        else
+        {
+            wheels.armPick(distCm);
+        }
+        Serial.printf(">>> UDP ARM PICK: dist=%.1fcm height=%.1fcm\n",
+                      static_cast<double>(distCm), static_cast<double>(heightCm));
     }
     else if (action == 2)
     {
-        wheels.armDrop(18.0f);
+        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 16.0f;
+        wheels.armDrop(distCm);
+        Serial.printf(">>> UDP ARM DROP: dist=%.1fcm\n", static_cast<double>(distCm));
     }
     else if (action == 3)
     {
         wheels.armPark();
+        Serial.println(">>> UDP ARM PARK");
+    }
+    else if (action == 4)
+    {
+        wheels.armOpenGripper();
+        Serial.println(">>> UDP ARM OPEN GRIPPER");
+    }
+    else if (action == 5)
+    {
+        wheels.armCloseGripper();
+        Serial.println(">>> UDP ARM CLOSE GRIPPER");
+    }
+    else if (action == 6)
+    {
+        wheels.armReady();
+        Serial.println(">>> UDP ARM READY");
+    }
+    else if (action == 7)
+    {
+        wheels.armRelax();
+        Serial.println(">>> UDP ARM RELAX ALL");
+    }
+    else
+    {
+        armStatus = 3; // DONE_FAIL
+        currentMode = MODE_STOPPED;
     }
 }
 
 static void updateArmHook(unsigned long now)
 {
-    if (currentMode == MODE_ARM_ACTION && armStatus == 1)
+    if (currentMode != MODE_ARM_ACTION || armStatus != 1)
     {
-        if (now - armStartedMs >= 1200)
+        return;
+    }
+
+    const unsigned long elapsed = now - armStartedMs;
+    const ArmState st = wheels.getArmState();
+    const ArmError err = wheels.getArmError();
+
+    if (st == ArmState::BUSY)
+    {
+        armSawBusy = true;
+    }
+
+    if (!wheels.isDriverAlive(600) && elapsed >= 600)
+    {
+        armStatus = 3; // DONE_FAIL: Motion 2350 driver offline
+        currentMode = MODE_STOPPED;
+        return;
+    }
+
+    if (elapsed >= 250 && err != ArmError::NONE && st != ArmState::BUSY)
+    {
+        armStatus = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
+        currentMode = MODE_STOPPED;
+        Serial.printf(">>> UDP ARM FAIL: err=%u state=%u\n",
+                      static_cast<unsigned>(err), static_cast<unsigned>(st));
+        return;
+    }
+
+    if (armSawBusy && st != ArmState::BUSY)
+    {
+        bool ok = (err == ArmError::NONE);
+        if (pendingArmAction == 1)
         {
-            armStatus = 2; // DONE_OK
-            currentMode = MODE_REMOTE_DRIVE;
+            ok = ok && (st == ArmState::HOLDING);
         }
+        else if (pendingArmAction == 2 || pendingArmAction == 3)
+        {
+            ok = ok && (st == ArmState::IDLE);
+        }
+        armStatus = ok ? 2 : 3;
+        currentMode = MODE_STOPPED;
+        Serial.printf(">>> UDP ARM DONE: ok=%d state=%u err=%u (%.1fs)\n",
+                      ok ? 1 : 0, static_cast<unsigned>(st), static_cast<unsigned>(err),
+                      elapsed * 0.001);
+        return;
+    }
+
+    if (!armSawBusy && elapsed >= 1500)
+    {
+        // Motion 2350 either already sat at the requested pose or rejected the command
+        bool ok = (err == ArmError::NONE);
+        if (pendingArmAction == 1)
+        {
+            ok = ok && (st == ArmState::HOLDING);
+        }
+        else if (pendingArmAction == 2 || pendingArmAction == 3)
+        {
+            ok = ok && (st == ArmState::IDLE);
+        }
+        armStatus = ok ? 2 : 3;
+        currentMode = MODE_STOPPED;
+        return;
+    }
+
+    if (elapsed >= 35000)
+    {
+        armStatus = 3; // Safety timeout
+        currentMode = MODE_STOPPED;
     }
 }
 
@@ -524,6 +644,13 @@ void loop()
             case NET_CMD_DISCOVER:
                 break;
             case NET_CMD_STOP:
+                if (currentMode == MODE_ARM_ACTION)
+                {
+                    wheels.armStop();
+                    armStatus = 0;
+                    pendingArmAction = 0;
+                    armSawBusy = false;
+                }
                 currentMode = MODE_STOPPED;
                 activeCmd = {};
                 wheels.stopImmediate();
@@ -536,7 +663,7 @@ void loop()
                 currentMode = MODE_LOCAL_DEMO;
                 break;
             case NET_CMD_ARM:
-                startArmHook(incoming.armAction, now);
+                startArmHook(incoming, now);
                 break;
             case NET_CMD_DRIVE:
                 activeCmd = incoming;
