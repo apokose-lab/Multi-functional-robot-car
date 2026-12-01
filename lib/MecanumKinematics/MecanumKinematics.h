@@ -233,11 +233,92 @@ public:
     ControlPacket buildControlPacket(int16_t vx, int16_t vy, int16_t omega,
                                      uint8_t pidEnable = 1, uint8_t buzzerCmd = 0);
 
+    // =========================================================================
+    // 5. Robotic Arm Control Commands (Sent over UART to Motion 2350 Pro)
+    // =========================================================================
+
+    /**
+     * @brief Commands Motion 2350 Pro to solve IK and pick an object at `distanceCm`
+     *        using the default grasp height (3.0 cm above ground), then fold back while holding.
+     * @param distanceCm Horizontal distance from the front ultrasonic sensor face (cm).
+     */
+    void armPick(float distanceCm);
+
+    /**
+     * @brief Commands Motion 2350 Pro to solve IK and pick an object at explicit `(distanceCm, heightCm)`.
+     * @param distanceCm Horizontal distance from the front ultrasonic sensor face (cm).
+     * @param heightCm   Target grasping height above ground (cm). Pass <= 0 to use default 3.0 cm.
+     */
+    void armPickAt(float distanceCm, float heightCm);
+
+    /**
+     * @brief Commands Motion 2350 Pro to solve IK and place/drop the held object at `distanceCm`
+     *        using the default height (3.0 cm above ground), then fold back to PARK (IDLE).
+     * @param distanceCm Horizontal distance from the front ultrasonic sensor face (cm).
+     */
+    void armDrop(float distanceCm);
+
+    /**
+     * @brief Commands Motion 2350 Pro to solve IK and place/drop the held object at explicit `(distanceCm, heightCm)`.
+     * @param distanceCm Horizontal distance from the front ultrasonic sensor face (cm).
+     * @param heightCm   Target release height above ground (cm). Pass <= 0 to use default 3.0 cm.
+     */
+    void armDropAt(float distanceCm, float heightCm);
+
+    /** @brief Unfolds the robotic arm bottom-up to READY pose (J1=90, J2=90, J3=90). */
+    void armReady();
+
+    /** @brief Opens gripper and folds top-down to PARK rest pose (all joints auto-release). */
+    void armPark();
+
+    /** @brief Opens the gripper (J4 -> GRIP_OPEN, auto-releases). */
+    void armOpenGripper();
+
+    /** @brief Closes the gripper (J4 -> GRIP_CLOSE, holds gripping torque). */
+    void armCloseGripper();
+
+    /**
+     * @brief Moves a single robotic arm joint (1=Base, 2=Elbow, 3=Wrist, 4=Gripper) to `angleDeg`.
+     */
+    void armMoveJoint(uint8_t jointId, float angleDeg);
+
+    /** @brief Immediately stops all robotic arm motion (keeps energized joints holding). */
+    void armStop();
+
+    /** @brief Immediately stops all arm motion and cuts PWM (0% duty) on all 5 servos. */
+    void armRelax();
+
+    /** @brief Returns the latest ArmState reported by Motion 2350 Pro. */
+    ArmState getArmState() const { return static_cast<ArmState>(latestFeedback_.arm_state); }
+
+    /** @brief Returns the latest ArmError reported by Motion 2350 Pro. */
+    ArmError getArmError() const { return static_cast<ArmError>(latestFeedback_.arm_error); }
+
+    /** @brief Returns true while Motion 2350 Pro is executing a robotic arm motion sequence. */
+    bool isArmBusy() const { return getArmState() == ArmState::BUSY; }
+
+    /** @brief Returns true when the arm is safely folded in carry/rest pose holding an object. */
+    bool isArmHolding() const { return getArmState() == ArmState::HOLDING; }
+
+    /** @brief Returns true when the arm is safely parked at rest with gripper open/relaxed. */
+    bool isArmIdle() const { return getArmState() == ArmState::IDLE; }
+
+    /** @brief Returns true when Motion 2350 Pro permits wheel driving (arm is IDLE or HOLDING). */
+    bool isArmReadyForDrive() const {
+        const ArmState s = getArmState();
+        return s == ArmState::IDLE || s == ArmState::HOLDING;
+    }
+
 private:
     /**
      * @brief Immediately builds and transmits the current motion state over UART (if attached).
      */
     void sendCurrentPacket();
+
+    /**
+     * @brief Transmits a checksummed ArmCommandPacket over UART to Motion 2350 Pro.
+     */
+    void sendArmCommand(ArmCommandType cmd, uint8_t jointId = 0, float param1 = 0.0f, float param2 = 0.0f);
 
     float maxTargetRpm_;
     Stream* serial_ = nullptr;
