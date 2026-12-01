@@ -234,6 +234,18 @@ static void startArmHook(uint8_t action, unsigned long now)
     armStartedMs = now;
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
+    if (action == 1)
+    {
+        wheels.armPick(constrain(ultrasonics.clearanceMm(0) * 0.1f, 8.0f, 30.0f));
+    }
+    else if (action == 2)
+    {
+        wheels.armDrop(18.0f);
+    }
+    else if (action == 3)
+    {
+        wheels.armPark();
+    }
 }
 
 static void updateArmHook(unsigned long now)
@@ -272,6 +284,157 @@ static DirectionalClearances buildClearances(unsigned long now)
     c.spinMm  = std::min(c.spinMm, sonarSpinGap(
         usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
     return c;
+}
+
+// Non-blocking Serial Monitor parser for emergency drive stop/resume, wheel diag, and robotic arm test commands.
+// Send commands terminated by newline ('\n'):
+//   Drive:  x / d = stop,  w = wheel diag,  r = local demo
+//   Arm:    pick <dist_cm> [height_cm],  drop <dist_cm> [height_cm],
+//           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
+void handleSerialCommands(unsigned long /*now*/)
+{
+    static char lineBuf[64];
+    static uint8_t lineLen = 0;
+
+    while (Serial.available() > 0)
+    {
+        const char c = static_cast<char>(Serial.read());
+        if (c == '\r') continue;
+
+        if (c == '\n')
+        {
+            lineBuf[lineLen] = '\0';
+            lineLen = 0;
+
+            String input(lineBuf);
+            input.trim();
+            input.toLowerCase();
+            if (input.length() == 0) continue;
+
+            if (input == "x" || input == "d")
+            {
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
+                Serial.println(">>> EMERGENCY STOP (send 'r' for local demo or reconnect PC)");
+            }
+            else if (input == "w")
+            {
+                currentMode = MODE_WHEEL_DIAG;
+                wheels.startWheelDiagnostic();
+                Serial.println(">>> WHEEL DIAGNOSTIC STARTED");
+            }
+            else if (input == "r")
+            {
+                currentMode = MODE_LOCAL_DEMO;
+                Serial.println(">>> LOCAL DEMO STARTED");
+            }
+            else if (input.startsWith("pick ") || input.startsWith("drop "))
+            {
+                const bool isPick = input.startsWith("pick ");
+                String args = input.substring(5);
+                args.trim();
+
+                float distCm = 0.0f;
+                float heightCm = -1.0f;
+                const int sp = args.indexOf(' ');
+                if (sp == -1)
+                {
+                    distCm = args.toFloat();
+                }
+                else
+                {
+                    distCm = args.substring(0, sp).toFloat();
+                    heightCm = args.substring(sp + 1).toFloat();
+                }
+
+                // Pause driving while bench-testing the arm via Serial
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
+
+                if (isPick)
+                {
+                    if (heightCm > 0.0f)
+                    {
+                        wheels.armPickAt(distCm, heightCm);
+                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm, height=%.1fcm\n",
+                                      static_cast<double>(distCm), static_cast<double>(heightCm));
+                    }
+                    else
+                    {
+                        wheels.armPick(distCm);
+                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm (default height=3.0cm)\n",
+                                      static_cast<double>(distCm));
+                    }
+                }
+                else
+                {
+                    if (heightCm > 0.0f)
+                    {
+                        wheels.armDropAt(distCm, heightCm);
+                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm, height=%.1fcm\n",
+                                      static_cast<double>(distCm), static_cast<double>(heightCm));
+                    }
+                    else
+                    {
+                        wheels.armDrop(distCm);
+                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm (default height=3.0cm)\n",
+                                      static_cast<double>(distCm));
+                    }
+                }
+            }
+            else if (input == "ready")
+            {
+                wheels.stopImmediate();
+                currentMode = MODE_STOPPED;
+                wheels.armReady();
+                Serial.println(">>> ARM READY sent");
+            }
+            else if (input == "park")
+            {
+                wheels.armPark();
+                Serial.println(">>> ARM PARK sent");
+            }
+            else if (input == "open")
+            {
+                wheels.armOpenGripper();
+                Serial.println(">>> ARM OPEN GRIPPER sent");
+            }
+            else if (input == "close")
+            {
+                wheels.armCloseGripper();
+                Serial.println(">>> ARM CLOSE GRIPPER sent");
+            }
+            else if (input == "stop")
+            {
+                wheels.stopImmediate();
+                wheels.armStop();
+                currentMode = MODE_STOPPED;
+                Serial.println(">>> DRIVE & ARM STOP sent");
+            }
+            else if (input == "off")
+            {
+                wheels.armRelax();
+                Serial.println(">>> ARM RELAX ALL (0% PWM) sent");
+            }
+            else if (input.indexOf(':') != -1)
+            {
+                const int sep = input.indexOf(':');
+                const int id = input.substring(0, sep).toInt();
+                const float angle = input.substring(sep + 1).toFloat();
+                if (id >= 1 && id <= 4)
+                {
+                    wheels.stopImmediate();
+                    currentMode = MODE_STOPPED;
+                    wheels.armMoveJoint(static_cast<uint8_t>(id), angle);
+                    Serial.printf(">>> ARM MOVE J%d -> %.1f deg\n", id, static_cast<double>(angle));
+                }
+            }
+        }
+        else if (lineLen < sizeof(lineBuf) - 1)
+        {
+            lineBuf[lineLen++] = c;
+        }
+    }
 }
 
 // =============================================================================
@@ -386,22 +549,8 @@ void loop()
         }
     }
 
-    // Optional USB Serial shortcuts for bench testing
-    const int serialKey = Serial.read();
-    if (serialKey == 'x' || serialKey == ' ')
-    {
-        currentMode = MODE_STOPPED;
-        wheels.stopImmediate();
-    }
-    else if (serialKey == 'w')
-    {
-        currentMode = MODE_WHEEL_DIAG;
-        wheels.startWheelDiagnostic();
-    }
-    else if (serialKey == 'r')
-    {
-        currentMode = MODE_LOCAL_DEMO;
-    }
+    // Optional USB Serial shortcuts & robotic arm bench commands
+    handleSerialCommands(now);
 
     // 3. Evaluate directional safety & apply smooth anti-brownout wheel control
     const DirectionalClearances clearances = buildClearances(now);
