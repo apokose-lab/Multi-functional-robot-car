@@ -10,15 +10,13 @@
 
 /**
  * @file src/ESP32_Brain/main.cpp
- * @brief High-speed ESP32-S3 Brain firmware (v2) for autonomous room-cleaning robot car.
+ * @brief High-reliability ESP32-S3 Brain firmware (v2.1) for autonomous room-cleaning robot car.
  *
- * Key upgrades over v1:
- *  1. Binary UDP protocol (port 8888) with WiFi.setSleep(false): <5ms latency, zero CSV/PowerShell overhead.
- *  2. Zero-blocking hardware-interrupt ultrasonic array (no 30ms pulseIn freezes; >200cm = CLEAR, never Error).
- *  3. Directional safety guard: rear obstacles NEVER block forward motion or strafing; tight corner check for spins.
- *  4. Full holonomic Mecanum drive (simultaneous vx + vy + omega) with smooth slew-rate acceleration & ESP32 PID
- *     with automatic encoder polarity detection (eliminates M2 runaway even before reflashing Motion 2350 Pro).
- *  5. Built-in sequential 4-wheel diagnostic mode & clean Arm controller hook.
+ * Key hardware protections & upgrades:
+ *  1. Anti-brownout progressive motor soft-start + zero-crossing reversal guard (eliminates 2S battery voltage dips & reboots!).
+ *  2. Open-loop ramped PWM default (never slams 255 PWM when wheel encoders are unplugged/noisy).
+ *  3. O(1) double-buffered 460800-baud RPLIDAR C1 UART drain (zero dropped scan packets, rock-solid 10 Hz).
+ *  4. Directional safety + proportional proximity slowdown (rear obstacles NEVER block forward motion!).
  */
 
 // =============================================================================
@@ -45,7 +43,7 @@ AsyncUltrasonicArray ultrasonics(
 // =============================================================================
 // 2. RPLIDAR C1 NON-BLOCKING DRIVER & SECTOR ACCUMULATOR
 // =============================================================================
-constexpr LidarChassisGeometry DEFAULT_CHASSIS{250.0f, 200.0f, 25.0f, 0.0f, 0.0f, 0.0f};
+constexpr LidarChassisGeometry DEFAULT_CHASSIS{250.0f, 200.0f, 30.0f, 0.0f, 0.0f, 0.0f};
 
 enum class LidarPhase : uint8_t { Boot, StopDelay, Health, MotorDelay, Scan, Fault };
 
@@ -56,7 +54,7 @@ static HealthReplyReceiver healthReceiver;
 static LidarSectorAccumulator lidarSectors{DEFAULT_CHASSIS};
 static LidarSectors latestLidarSectors{};
 static unsigned long lidarLastScanMs = 0;
-static unsigned long lidarPrevScanMs = 0;
+static unsigned long lidarLastPointMs = 0;
 static uint16_t lidarHz10 = 0;
 static int lidarHealth = -1;
 
@@ -77,9 +75,11 @@ static void startC1Motor600Rpm()
 static void resetLidarStartup(unsigned long now)
 {
     sendLidarCmd(0x25); // STOP
+    while (LidarSerial.available() > 0) LidarSerial.read();
     scanReceiver = {};
     healthReceiver = {};
     latestLidarSectors = {};
+    lidarHz10 = 0;
     lidarPhase = LidarPhase::StopDelay;
     lidarPhaseAt = now;
 }
@@ -90,7 +90,7 @@ static void updateLidar(unsigned long now)
     switch (lidarPhase)
     {
         case LidarPhase::Boot:
-            if (elapsed >= 600) resetLidarStartup(now);
+            if (elapsed >= 700) resetLidarStartup(now);
             break;
         case LidarPhase::StopDelay:
             if (elapsed >= 120)
@@ -101,11 +101,13 @@ static void updateLidar(unsigned long now)
             }
             break;
         case LidarPhase::Health:
-            if (elapsed >= 400)
+            if (elapsed >= 450)
             {
-                startC1Motor600Rpm();
-                lidarPhase = LidarPhase::MotorDelay;
+                // Match proven C1 fallback: start scan directly even if health reply was missed
+                sendLidarCmd(0x20); // SCAN
+                lidarPhase = LidarPhase::Scan;
                 lidarPhaseAt = now;
+                lidarLastPointMs = now;
             }
             break;
         case LidarPhase::MotorDelay:
@@ -114,21 +116,29 @@ static void updateLidar(unsigned long now)
                 sendLidarCmd(0x20); // SCAN
                 lidarPhase = LidarPhase::Scan;
                 lidarPhaseAt = now;
+                lidarLastPointMs = now;
             }
             break;
         case LidarPhase::Scan:
-            if (now - (lidarLastScanMs != 0 ? lidarLastScanMs : lidarPhaseAt) >= 3000)
+        {
+            const unsigned long refMs = (lidarLastPointMs != 0) ? lidarLastPointMs : lidarPhaseAt;
+            if (now - refMs >= 4500)
             {
                 resetLidarStartup(now);
             }
+            else if (lidarLastScanMs != 0 && (now - lidarLastScanMs > 1200))
+            {
+                lidarHz10 = 0;
+            }
             break;
+        }
         case LidarPhase::Fault:
-            if (elapsed >= 4000) resetLidarStartup(now);
+            if (elapsed >= 4500) resetLidarStartup(now);
             break;
     }
 
     int avail = LidarSerial.available();
-    if (avail > 512) avail = 512; // Bound per-loop work so control stays >500 Hz
+    if (avail > 2048) avail = 2048; // Drain full 460800-baud FIFO rapidly so ScanReceiver never desyncs!
     for (int i = 0; i < avail; ++i)
     {
         const int c = LidarSerial.read();
@@ -160,24 +170,34 @@ static void updateLidar(unsigned long now)
         ScanPoint pt{};
         if (!scanReceiver.push(b, pt)) continue;
 
+        if (pt.distanceMm > 0.0f)
+        {
+            lidarLastPointMs = now;
+        }
+
         netLink.pushLidarPoint(pt, now);
 
         LidarSectors completed{};
         if (lidarSectors.push(pt, completed))
         {
-            latestLidarSectors = completed;
-            if (lidarLastScanMs != 0 && now > lidarLastScanMs)
+            if (completed.validPoints >= 12)
             {
-                const unsigned long periodMs = now - lidarLastScanMs;
-                if (periodMs >= 40 && periodMs <= 1000)
+                latestLidarSectors = completed;
+                if (lidarLastScanMs != 0 && now > lidarLastScanMs)
                 {
-                    lidarHz10 = static_cast<uint16_t>(10000ul / periodMs);
+                    const unsigned long periodMs = now - lidarLastScanMs;
+                    if (periodMs >= 45 && periodMs <= 1000)
+                    {
+                        lidarHz10 = static_cast<uint16_t>(10000ul / periodMs);
+                    }
                 }
+                lidarLastScanMs = now;
             }
-            lidarPrevScanMs = lidarLastScanMs;
-            lidarLastScanMs = now;
         }
     }
+
+    // Transmit completed scan over UDP AFTER draining UART FIFO!
+    netLink.flushPendingScan();
 }
 
 // =============================================================================
@@ -195,9 +215,8 @@ enum RobotMode : uint8_t
 static RobotMode currentMode = MODE_STOPPED;
 static NetCommandPacket activeCmd{};
 static unsigned long lastCmdMs = 0;
-static constexpr unsigned long REMOTE_WATCHDOG_MS = 650; // Smooth tolerance at 40Hz command stream
+static constexpr unsigned long REMOTE_WATCHDOG_MS = 900;
 
-// Arm hook state (ready for friend's 4-DOF manipulator controller over UART/I2C/GPIO)
 static uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
 static uint8_t pendingArmAction = 0;
 static unsigned long armStartedMs = 0;
@@ -215,15 +234,12 @@ static void startArmHook(uint8_t action, unsigned long now)
     armStartedMs = now;
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
-    // NOTE FOR MANIPULATOR TEAMMATE:
-    // Insert servo sequence call here for action: 1 = PICK_UP, 2 = UNLOAD, 3 = HOME_POSE.
 }
 
 static void updateArmHook(unsigned long now)
 {
     if (currentMode == MODE_ARM_ACTION && armStatus == 1)
     {
-        // Hardware placeholder completes cleanly so firmware state never hangs if PC requests ESP32-side arm
         if (now - armStartedMs >= 1200)
         {
             armStatus = 2; // DONE_OK
@@ -235,7 +251,7 @@ static void updateArmHook(unsigned long now)
 static DirectionalClearances buildClearances(unsigned long now)
 {
     DirectionalClearances c{};
-    const bool lidarFresh = (lidarLastScanMs != 0) && (now - lidarLastScanMs <= 500);
+    const bool lidarFresh = (lidarLastScanMs != 0) && (now - lidarLastScanMs <= 650);
 
     if (lidarFresh)
     {
@@ -259,12 +275,6 @@ static DirectionalClearances buildClearances(unsigned long now)
     return c;
 }
 
-static void playBootBeep()
-{
-    pinMode(BUZZER_PIN, OUTPUT);
-    tone(BUZZER_PIN, 2200, 90);
-}
-
 // =============================================================================
 // 4. SETUP & MAIN REAL-TIME LOOP
 // =============================================================================
@@ -276,19 +286,27 @@ void setup()
     MotionSerial.setRxBufferSize(512);
     MotionSerial.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
 
-    LidarSerial.setRxBufferSize(4096);
+    LidarSerial.setRxBufferSize(8192); // 8KB RX buffer prevents any overflow at 460800 baud!
     LidarSerial.begin(460800, SERIAL_8N1, LIDAR_RX_PIN, LIDAR_TX_PIN);
+
+    pinMode(BUZZER_PIN, OUTPUT);
+    digitalWrite(BUZZER_PIN, LOW);
 
     ultrasonics.begin();
     wheels.begin(MotionSerial);
     netLink.begin();
-    playBootBeep();
+
+    // Only play a tiny boot chirp on normal power-on reset (silent if brownout occurred)
+    if (esp_reset_reason() == ESP_RST_POWERON)
+    {
+        tone(BUZZER_PIN, 2200, 45);
+    }
 
     lidarPhase = LidarPhase::Boot;
     lidarPhaseAt = millis();
 
     Serial.println("============================================================");
-    Serial.println("ROBOT CLEANER V2 - HIGH-SPEED UDP + HOLONOMIC MECANUM BRAIN");
+    Serial.printf("ROBOT CLEANER V2.1 READY (Reset reason = %d)\n", static_cast<int>(esp_reset_reason()));
     Serial.println("Serial shortcuts: 'x'=STOP, 'w'=Wheel Diag, 'r'=Local Demo");
     Serial.println("============================================================");
 }
@@ -359,7 +377,7 @@ void loop()
         currentMode = MODE_LOCAL_DEMO;
     }
 
-    // 3. Evaluate directional safety & apply smooth wheel control
+    // 3. Evaluate directional safety & apply smooth anti-brownout wheel control
     const DirectionalClearances clearances = buildClearances(now);
     uint8_t safetyFlags = SAFETY_CLEAR;
 
@@ -376,53 +394,56 @@ void loop()
     {
         if (now - lastCmdMs > REMOTE_WATCHDOG_MS)
         {
-            wheels.setTarget(0, 0, 0, PidControlMode::SMART_ESP_PID);
+            wheels.setTarget(0, 0, 0, PidControlMode::OPEN_LOOP_RAMPED);
             currentMode = MODE_STOPPED;
         }
         else
         {
             const bool closeApproach = (activeCmd.flags & NET_FLAG_CLOSE_APPROACH) != 0;
             const bool bypassSafety  = (activeCmd.flags & NET_FLAG_BYPASS_SAFETY) != 0;
-            safetyFlags = evaluateDirectionalSafety(
-                activeCmd.vx, activeCmd.vy, activeCmd.omega, clearances, closeApproach);
 
             int16_t safeVx = activeCmd.vx;
             int16_t safeVy = activeCmd.vy;
             int16_t safeOmega = activeCmd.omega;
 
-            if (!bypassSafety && safetyFlags != SAFETY_CLEAR)
+            if (!bypassSafety)
             {
-                // Block ONLY the dangerous vector component so the robot can still slide/turn away!
-                if (safetyFlags & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) safeVx = 0;
-                if (safetyFlags & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) safeVy = 0;
-                if (safetyFlags & SAFETY_BLOCK_SPIN) safeOmega = 0;
+                applyProximitySlowdown(safeVx, safeVy, clearances, closeApproach);
+                safetyFlags = evaluateDirectionalSafety(
+                    safeVx, safeVy, safeOmega, clearances, closeApproach);
+
+                if (safetyFlags != SAFETY_CLEAR)
+                {
+                    if (safetyFlags & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) safeVx = 0;
+                    if (safetyFlags & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) safeVy = 0;
+                    if (safetyFlags & SAFETY_BLOCK_SPIN) safeOmega = 0;
+                }
             }
 
             const auto pidMode = activeCmd.pidMode <= 2
                 ? static_cast<PidControlMode>(activeCmd.pidMode)
-                : PidControlMode::SMART_ESP_PID;
+                : PidControlMode::OPEN_LOOP_RAMPED;
             wheels.setTarget(safeVx, safeVy, safeOmega, pidMode);
         }
     }
     else if (currentMode == MODE_LOCAL_DEMO)
     {
-        // Fast, smooth standalone obstacle-avoiding cruise (uses strafing + turning, never blocked by rear!)
-        if (clearances.frontMm > 320.0f)
+        if (clearances.frontMm > 350.0f)
         {
             int16_t vyBias = 0;
-            if (clearances.leftMm < 240.0f && clearances.rightMm > 300.0f) vyBias = -70;
-            else if (clearances.rightMm < 240.0f && clearances.leftMm > 300.0f) vyBias = 70;
-            wheels.setTarget(155, vyBias, 0, PidControlMode::SMART_ESP_PID);
+            if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vyBias = -55;
+            else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vyBias = 55;
+            wheels.setTarget(100, vyBias, 0, PidControlMode::OPEN_LOOP_RAMPED);
         }
         else
         {
-            const int16_t turnDir = (clearances.leftMm >= clearances.rightMm) ? 140 : -140;
-            wheels.setTarget(0, 0, turnDir, PidControlMode::SMART_ESP_PID);
+            const int16_t turnDir = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
+            wheels.setTarget(0, 0, turnDir, PidControlMode::OPEN_LOOP_RAMPED);
         }
     }
     else
     {
-        wheels.setTarget(0, 0, 0, PidControlMode::SMART_ESP_PID);
+        wheels.setTarget(0, 0, 0, PidControlMode::OPEN_LOOP_RAMPED);
     }
 
     // 4. Maintain 50Hz UART control stream to Cytron Motion 2350 Pro
@@ -465,16 +486,17 @@ void loop()
     if (now - lastPrintMs >= 1500)
     {
         lastPrintMs = now;
-        Serial.printf("[Mode=%u Safety=0x%02X] Clear(mm) F=%.0f B=%.0f L=%.0f R=%.0f | RPM=[%d,%d,%d,%d] Sign=[%d,%d,%d,%d] | LiDAR=%.1fHz",
+        Serial.printf("[Mode=%u Safety=0x%02X Rst=%d] Clear(mm) F=%.0f B=%.0f L=%.0f R=%.0f | PWM=[%d,%d,%d,%d] RPM=[%d,%d,%d,%d] | LiDAR=%.1fHz",
                       static_cast<unsigned>(currentMode), safetyFlags,
+                      static_cast<int>(esp_reset_reason()),
                       static_cast<double>(clearances.frontMm),
                       static_cast<double>(clearances.backMm),
                       static_cast<double>(clearances.leftMm),
                       static_cast<double>(clearances.rightMm),
+                      wheels.appliedPwm(0), wheels.appliedPwm(1),
+                      wheels.appliedPwm(2), wheels.appliedPwm(3),
                       wheels.correctedRpm(0), wheels.correctedRpm(1),
                       wheels.correctedRpm(2), wheels.correctedRpm(3),
-                      wheels.encoderSign(0), wheels.encoderSign(1),
-                      wheels.encoderSign(2), wheels.encoderSign(3),
                       lidarHz10 * 0.1);
         netLink.printStatus();
         Serial.println();

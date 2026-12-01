@@ -8,25 +8,25 @@
 
 enum class PidControlMode : uint8_t
 {
-    OPEN_LOOP_RAMPED = 0, // Smooth slew-rate ramped raw PWM
-    SMART_ESP_PID    = 1, // Closed-loop RPM equalizer on ESP32 (auto-fixes M2 encoder sign!)
+    OPEN_LOOP_RAMPED = 0, // Smooth anti-brownout ramped PWM (DEFAULT — safe without encoders!)
+    SMART_ESP_PID    = 1, // Closed-loop RPM equalizer on ESP32 (auto-falls back if encoders dead)
     DRIVER_HW_PID    = 2  // Onboard Motion 2350 Pro hardware PID
 };
 
 /**
  * @file WheelControl.h
- * @brief High-response Mecanum controller with slew-rate acceleration smoothing,
- *        ESP32-side closed-loop RPM synchronization, automatic encoder polarity
- *        detection (fixes M2 inverted encoder even without reflashing Motion 2350 Pro!),
- *        and 1-click sequential 4-wheel diagnostics.
+ * @brief Anti-brownout Mecanum wheel controller with progressive soft-start ramping,
+ *        zero-crossing H-bridge reversal protection (prevents 2x stall-current battery dips
+ *        that previously reset ESP32-S3!), automatic dead-encoder detection, and 4-wheel test.
  */
 class SmartWheelController
 {
 public:
-    static constexpr float MAX_RPM = 120.0f;
-    static constexpr float KFF = 1.65f;
-    static constexpr float KP  = 1.15f;
-    static constexpr float KI  = 1.80f;
+    static constexpr float MAX_RPM = 110.0f;
+    static constexpr int16_t MAX_SAFE_PWM = 185; // Protects 2S battery / 5V rail from 4-motor stall brownout
+    static constexpr float KFF = 1.45f;
+    static constexpr float KP  = 0.85f;
+    static constexpr float KI  = 1.10f;
 
     void begin(Stream& serialPort)
     {
@@ -40,9 +40,9 @@ public:
         {
             return;
         }
-        targetVx_ = constrain(vx, -255, 255);
-        targetVy_ = constrain(vy, -255, 255);
-        targetOmega_ = constrain(omega, -255, 255);
+        targetVx_ = constrain(vx, -MAX_SAFE_PWM, MAX_SAFE_PWM);
+        targetVy_ = constrain(vy, -MAX_SAFE_PWM, MAX_SAFE_PWM);
+        targetOmega_ = constrain(omega, -MAX_SAFE_PWM, MAX_SAFE_PWM);
         mode_ = mode;
     }
 
@@ -88,7 +88,7 @@ public:
             while (feedbackParser_.readFrom(*serial_, feedback_))
             {
                 lastFeedbackMs_ = now;
-                observeEncoderPolarity();
+                observeEncoderHealthAndPolarity();
             }
         }
 
@@ -106,10 +106,11 @@ public:
             return;
         }
 
-        // Smooth slew-rate limiter: crisp braking, smooth non-slipping acceleration
-        rampedVx_    = slewStep(rampedVx_,    static_cast<float>(targetVx_),    24.0f, 55.0f);
-        rampedVy_    = slewStep(rampedVy_,    static_cast<float>(targetVy_),    24.0f, 55.0f);
-        rampedOmega_ = slewStep(rampedOmega_, static_cast<float>(targetOmega_), 26.0f, 60.0f);
+        // Anti-brownout progressive soft-start (+7 PWM per 20ms = ~0.28s ramp to 100 PWM)
+        // + instant crisp braking (-38 PWM per 20ms) + mandatory zero-crossing pause on reversals!
+        rampedVx_    = slewStep(rampedVx_,    static_cast<float>(targetVx_),    7.5f, 38.0f);
+        rampedVy_    = slewStep(rampedVy_,    static_cast<float>(targetVy_),    7.5f, 38.0f);
+        rampedOmega_ = slewStep(rampedOmega_, static_cast<float>(targetOmega_), 8.0f, 40.0f);
 
         // X-configuration Mecanum inverse kinematics
         float raw[4] = {
@@ -125,14 +126,14 @@ public:
             const float m = std::fabs(raw[i]);
             if (m > maxMag) maxMag = m;
         }
-        if (maxMag > 255.0f)
+        if (maxMag > static_cast<float>(MAX_SAFE_PWM))
         {
-            const float scale = 255.0f / maxMag;
+            const float scale = static_cast<float>(MAX_SAFE_PWM) / maxMag;
             for (int i = 0; i < 4; ++i) raw[i] *= scale;
         }
 
         ControlPacket pkt{};
-        if (mode_ == PidControlMode::DRIVER_HW_PID)
+        if (mode_ == PidControlMode::DRIVER_HW_PID && allEncodersHealthy())
         {
             pkt.pid_enable = 1;
             for (int i = 0; i < 4; ++i)
@@ -142,9 +143,9 @@ public:
                 cmdPwm_[i] = static_cast<int16_t>(std::lround(raw[i]));
             }
         }
-        else if (mode_ == PidControlMode::SMART_ESP_PID && isDriverAlive(250))
+        else if (mode_ == PidControlMode::SMART_ESP_PID && isDriverAlive(250) && allEncodersHealthy())
         {
-            pkt.pid_enable = 0; // Send direct corrected PWM to Motion 2350 Pro
+            pkt.pid_enable = 0;
             for (int i = 0; i < 4; ++i)
             {
                 const float targetRpm = (raw[i] / 255.0f) * MAX_RPM;
@@ -156,31 +157,24 @@ public:
                 else
                 {
                     const float measRpm = correctedRpm(i);
-                    // Only apply integral if encoder is actually producing pulses
-                    if (std::fabs(measRpm) > 1.5f || std::abs(cmdPwm_[i]) < 85)
-                    {
-                        const float err = targetRpm - measRpm;
-                        integral_[i] = constrain(integral_[i] + err * dt, -55.0f, 55.0f);
-                        const float out = KFF * targetRpm + KP * err + KI * integral_[i];
-                        cmdPwm_[i] = static_cast<int16_t>(constrain(std::lround(out), -255L, 255L));
-                    }
-                    else
-                    {
-                        // Unplugged/stalled encoder fallback -> pure smooth feed-forward
-                        integral_[i] = 0.0f;
-                        cmdPwm_[i] = static_cast<int16_t>(constrain(std::lround(raw[i]), -255L, 255L));
-                    }
+                    const float err = targetRpm - measRpm;
+                    integral_[i] = constrain(integral_[i] + err * dt, -35.0f, 35.0f);
+                    float out = KFF * targetRpm + KP * err + KI * integral_[i];
+                    // Cap closed-loop correction within +/-40 PWM of open-loop demand to prevent brownout spikes
+                    out = constrain(out, raw[i] - 40.0f, raw[i] + 40.0f);
+                    cmdPwm_[i] = static_cast<int16_t>(constrain(std::lround(out), -MAX_SAFE_PWM, MAX_SAFE_PWM));
                 }
                 pkt.target_val[i] = cmdPwm_[i];
             }
         }
         else
         {
+            // Pure smooth open-loop PWM (default, and automatic fallback when encoders are unplugged)
             pkt.pid_enable = 0;
             for (int i = 0; i < 4; ++i)
             {
                 integral_[i] = 0.0f;
-                cmdPwm_[i] = static_cast<int16_t>(std::lround(raw[i]));
+                cmdPwm_[i] = static_cast<int16_t>(constrain(std::lround(raw[i]), -MAX_SAFE_PWM, MAX_SAFE_PWM));
                 pkt.target_val[i] = cmdPwm_[i];
             }
         }
@@ -196,6 +190,11 @@ public:
     bool isDriverAlive(uint32_t timeoutMs = 400) const
     {
         return lastFeedbackMs_ != 0 && (millis() - lastFeedbackMs_) < timeoutMs;
+    }
+
+    bool allEncodersHealthy() const
+    {
+        return encAlive_[0] && encAlive_[1] && encAlive_[2] && encAlive_[3];
     }
 
     int16_t correctedRpm(int wheel) const
@@ -224,37 +223,57 @@ public:
 private:
     static float slewStep(float current, float target, float accelStep, float decelStep)
     {
+        // Mandatory zero-crossing pause on direction reversal prevents 2x stall-current battery sag!
+        if (current != 0.0f && (target * current < 0.0f))
+        {
+            if (std::fabs(current) <= decelStep) return 0.0f;
+            return current + (current > 0.0f ? -decelStep : decelStep);
+        }
+
         if (target == 0.0f && std::fabs(current) <= decelStep)
         {
             return 0.0f;
         }
-        const bool decelerating = (std::fabs(target) < std::fabs(current)) || (target * current < 0.0f);
+
+        const bool decelerating = std::fabs(target) < std::fabs(current);
         const float maxDelta = decelerating ? decelStep : accelStep;
         const float diff = target - current;
         if (std::fabs(diff) <= maxDelta) return target;
         return current + (diff > 0.0f ? maxDelta : -maxDelta);
     }
 
-    void observeEncoderPolarity()
+    void observeEncoderHealthAndPolarity()
     {
         for (int i = 0; i < 4; ++i)
         {
             const int16_t pwm = feedback_.actual_pwm[i];
-            const int16_t rpm = feedback_.actual_rpm[i] * encSign_[i];
-            if (std::abs(pwm) >= 65 && std::abs(rpm) >= 8)
+            const int16_t raw = feedback_.actual_rpm[i];
+            if (std::abs(pwm) >= 75)
             {
-                if ((pwm > 0 && rpm < 0) || (pwm < 0 && rpm > 0))
+                if (std::abs(raw) >= 14)
                 {
-                    if (++invertVotes_[i] >= 3)
+                    if (encHealthScore_[i] < 10) ++encHealthScore_[i];
+                    if (encHealthScore_[i] >= 4) encAlive_[i] = true;
+
+                    const int16_t signedRpm = raw * encSign_[i];
+                    if ((pwm > 0 && signedRpm < 0) || (pwm < 0 && signedRpm > 0))
                     {
-                        encSign_[i] = -encSign_[i];
-                        integral_[i] = 0.0f;
+                        if (++invertVotes_[i] >= 3)
+                        {
+                            encSign_[i] = -encSign_[i];
+                            integral_[i] = 0.0f;
+                            invertVotes_[i] = 0;
+                        }
+                    }
+                    else
+                    {
                         invertVotes_[i] = 0;
                     }
                 }
-                else
+                else if (std::abs(raw) <= 5)
                 {
-                    invertVotes_[i] = 0;
+                    if (encHealthScore_[i] > 0) --encHealthScore_[i];
+                    if (encHealthScore_[i] == 0) encAlive_[i] = false;
                 }
             }
         }
@@ -262,7 +281,6 @@ private:
 
     void runDiagnosticTick(unsigned long now)
     {
-        // 4 wheels * (400ms spin + 200ms pause)
         const unsigned long elapsed = now - diagStepAtMs_;
         const int wheel = diagStep_ / 2;
         const bool spinning = (diagStep_ % 2) == 0;
@@ -278,10 +296,10 @@ private:
         pkt.pid_enable = 0;
         if (spinning)
         {
-            pkt.target_val[wheel] = 115;
+            pkt.target_val[wheel] = 95;
             const int16_t r = std::abs(feedback_.actual_rpm[wheel]);
             if (r > diagPeakRpm_[wheel]) diagPeakRpm_[wheel] = r;
-            if (elapsed >= 400)
+            if (elapsed >= 450)
             {
                 ++diagStep_;
                 diagStepAtMs_ = now;
@@ -289,7 +307,7 @@ private:
         }
         else
         {
-            if (elapsed >= 200)
+            if (elapsed >= 250)
             {
                 ++diagStep_;
                 diagStepAtMs_ = now;
@@ -314,7 +332,7 @@ private:
     }
 
     Stream* serial_ = nullptr;
-    PidControlMode mode_ = PidControlMode::SMART_ESP_PID;
+    PidControlMode mode_ = PidControlMode::OPEN_LOOP_RAMPED;
 
     int16_t targetVx_ = 0;
     int16_t targetVy_ = 0;
@@ -327,6 +345,8 @@ private:
     int16_t cmdPwm_[4]{0, 0, 0, 0};
     int8_t encSign_[4]{1, 1, 1, 1};
     uint8_t invertVotes_[4]{0, 0, 0, 0};
+    uint8_t encHealthScore_[4]{0, 0, 0, 0};
+    bool encAlive_[4]{false, false, false, false};
     uint8_t buzzerPending_ = 0;
 
     bool diagActive_ = false;

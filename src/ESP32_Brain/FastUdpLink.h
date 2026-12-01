@@ -38,7 +38,7 @@ struct NetCommandPacket
     int16_t  vx = 0;
     int16_t  vy = 0;
     int16_t  omega = 0;
-    uint8_t  pidMode = 1;
+    uint8_t  pidMode = 0;
     uint8_t  flags = 0;
     int16_t  lidarOffsetDeg10 = 0;
     uint8_t  armAction = 0; // 0=NONE, 1=PICK_UP, 2=UNLOAD, 3=HOME
@@ -54,7 +54,7 @@ struct NetTelemetryPacket
     uint32_t seqAck = 0;
     uint32_t uptimeMs = 0;
     uint8_t  safetyFlags = 0;
-    uint8_t  pidMode = 1;
+    uint8_t  pidMode = 0;
     uint8_t  driverAlive = 0;
     int8_t   wifiRssi = 0;
     int16_t  wheelRpm[4]{};
@@ -112,7 +112,8 @@ public:
     {
         WiFi.persistent(false);
         WiFi.mode(WIFI_STA);
-        WiFi.setSleep(false); // CRITICAL: Disable Wi-Fi modem sleep to eliminate 100-300ms lag spikes!
+        WiFi.setSleep(false); // Eliminate Wi-Fi modem sleep lag spikes
+        WiFi.setTxPower(WIFI_POWER_15dBm); // Reduce peak RF current spikes on shared 5V/3.3V rail!
         WiFi.setAutoReconnect(true);
         WiFi.begin(STA_SSID, STA_PASS);
         bootMs_ = millis();
@@ -122,10 +123,17 @@ public:
 
     void updateWifiFallback(unsigned long now)
     {
-        if (!apFallbackStarted_ && WiFi.status() != WL_CONNECTED && (now - bootMs_ >= 8000))
+        if (WiFi.status() == WL_CONNECTED)
+        {
+            everConnectedSta_ = true;
+            return;
+        }
+        // Only start SoftAP if Robot-SLAM hotspot was never found within 30s of boot
+        if (!everConnectedSta_ && !apFallbackStarted_ && (now - bootMs_ >= 30000))
         {
             WiFi.mode(WIFI_AP_STA);
             WiFi.setSleep(false);
+            WiFi.setTxPower(WIFI_POWER_15dBm);
             WiFi.softAP(AP_SSID, AP_PASS);
             apFallbackStarted_ = true;
         }
@@ -175,7 +183,7 @@ public:
 
     void sendTelemetry(NetTelemetryPacket& pkt)
     {
-        if (!hasActivePeer()) return;
+        if (!hasActivePeer() || (WiFi.status() != WL_CONNECTED && !apFallbackStarted_)) return;
         pkt.seqAck = lastSeqAck_;
         pkt.wifiRssi = (WiFi.status() == WL_CONNECTED) ? static_cast<int8_t>(WiFi.RSSI()) : 0;
         pkt.checksum = computeXorBytes(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt) - 1);
@@ -185,14 +193,20 @@ public:
         udp_.endPacket();
     }
 
+    // O(1) double-buffered point capture so 460800-baud UART never stalls on UDP transmission!
     void pushLidarPoint(const ScanPoint& pt, unsigned long now)
     {
         if (pt.newRotation)
         {
-            if (sync_ && count_ >= 20 && hasActivePeer())
+            if (sync_ && count_ >= 24 && hasActivePeer())
             {
                 ++scanId_;
-                transmitCompletedScan(scanId_, scanStartMs_, now);
+                readyId_ = scanId_;
+                readyStartMs_ = scanStartMs_;
+                readyEndMs_ = now;
+                readyCount_ = count_;
+                activeBufIdx_ ^= 1; // Swap double buffer in O(1) without blocking UART!
+                hasReadyScan_ = true;
             }
             sync_ = true;
             count_ = 0;
@@ -204,11 +218,51 @@ public:
             const uint32_t aQ6 = static_cast<uint32_t>(std::lround(pt.angleDeg * 64.0f)) % (360u * 64u);
             const float clampedMm = pt.distanceMm > 16000.0f ? 16000.0f : pt.distanceMm;
             const uint16_t dQ2 = static_cast<uint16_t>(std::lround(clampedMm * 4.0f));
-            scanBuf_[count_++] = {static_cast<uint16_t>(aQ6), dQ2};
+            scanBuf_[activeBufIdx_][count_++] = {static_cast<uint16_t>(aQ6), dQ2};
         }
     }
 
-    bool hasActivePeer(unsigned long maxIdleMs = 5000) const
+    // Called outside UART byte-drain loop so LiDAR RX FIFO never overflows!
+    void flushPendingScan()
+    {
+        if (!hasReadyScan_) return;
+        hasReadyScan_ = false;
+        if (!hasActivePeer() || (WiFi.status() != WL_CONNECTED && !apFallbackStarted_)) return;
+
+        const PackedScanSample* txSamples = scanBuf_[activeBufIdx_ ^ 1];
+        const size_t totalPts = readyCount_;
+        const uint8_t totalChunks = static_cast<uint8_t>((totalPts + MAX_CHUNK_POINTS - 1) / MAX_CHUNK_POINTS);
+        uint8_t packetBuf[sizeof(NetScanChunkHeader) + MAX_CHUNK_POINTS * sizeof(PackedScanSample)];
+
+        for (uint8_t c = 0; c < totalChunks; ++c)
+        {
+            const size_t offset = static_cast<size_t>(c) * MAX_CHUNK_POINTS;
+            const size_t rem = totalPts - offset;
+            const uint16_t n = static_cast<uint16_t>(rem > MAX_CHUNK_POINTS ? MAX_CHUNK_POINTS : rem);
+
+            NetScanChunkHeader hdr{};
+            hdr.chunkIndex = c;
+            hdr.chunkCount = totalChunks;
+            hdr.scanId = readyId_;
+            hdr.scanStartMs = readyStartMs_;
+            hdr.scanEndMs = readyEndMs_;
+            hdr.pointCount = n;
+            hdr.checksum = 0;
+
+            const size_t payloadBytes = n * sizeof(PackedScanSample);
+            std::memcpy(packetBuf, &hdr, sizeof(hdr));
+            std::memcpy(packetBuf + sizeof(hdr), &txSamples[offset], payloadBytes);
+
+            uint8_t x = computeXorBytes(packetBuf, sizeof(hdr) + payloadBytes);
+            reinterpret_cast<NetScanChunkHeader*>(packetBuf)->checksum = x;
+
+            udp_.beginPacket(peerIp_, peerPort_);
+            udp_.write(packetBuf, sizeof(hdr) + payloadBytes);
+            udp_.endPacket();
+        }
+    }
+
+    bool hasActivePeer(unsigned long maxIdleMs = 6000) const
     {
         return hasPeer_ && (millis() - lastPeerSeenMs_ <= maxIdleMs);
     }
@@ -236,41 +290,9 @@ public:
     }
 
 private:
-    void transmitCompletedScan(uint32_t id, uint32_t startMs, uint32_t endMs)
-    {
-        const uint8_t totalChunks = static_cast<uint8_t>((count_ + MAX_CHUNK_POINTS - 1) / MAX_CHUNK_POINTS);
-        uint8_t packetBuf[sizeof(NetScanChunkHeader) + MAX_CHUNK_POINTS * sizeof(PackedScanSample)];
-
-        for (uint8_t c = 0; c < totalChunks; ++c)
-        {
-            const size_t offset = static_cast<size_t>(c) * MAX_CHUNK_POINTS;
-            const size_t rem = count_ - offset;
-            const uint16_t n = static_cast<uint16_t>(rem > MAX_CHUNK_POINTS ? MAX_CHUNK_POINTS : rem);
-
-            NetScanChunkHeader hdr{};
-            hdr.chunkIndex = c;
-            hdr.chunkCount = totalChunks;
-            hdr.scanId = id;
-            hdr.scanStartMs = startMs;
-            hdr.scanEndMs = endMs;
-            hdr.pointCount = n;
-            hdr.checksum = 0;
-
-            const size_t payloadBytes = n * sizeof(PackedScanSample);
-            std::memcpy(packetBuf, &hdr, sizeof(hdr));
-            std::memcpy(packetBuf + sizeof(hdr), &scanBuf_[offset], payloadBytes);
-
-            uint8_t x = computeXorBytes(packetBuf, sizeof(hdr) + payloadBytes);
-            reinterpret_cast<NetScanChunkHeader*>(packetBuf)->checksum = x;
-
-            udp_.beginPacket(peerIp_, peerPort_);
-            udp_.write(packetBuf, sizeof(hdr) + payloadBytes);
-            udp_.endPacket();
-        }
-    }
-
     WiFiUDP udp_;
     bool udpStarted_ = false;
+    bool everConnectedSta_ = false;
     bool apFallbackStarted_ = false;
     unsigned long bootMs_ = 0;
 
@@ -280,9 +302,16 @@ private:
     unsigned long lastPeerSeenMs_ = 0;
     uint32_t lastSeqAck_ = 0;
 
-    PackedScanSample scanBuf_[MAX_SCAN_POINTS]{};
+    PackedScanSample scanBuf_[2][MAX_SCAN_POINTS]{};
+    uint8_t activeBufIdx_ = 0;
     size_t count_ = 0;
     bool sync_ = false;
     uint32_t scanId_ = 0;
     unsigned long scanStartMs_ = 0;
+
+    bool hasReadyScan_ = false;
+    uint32_t readyId_ = 0;
+    uint32_t readyStartMs_ = 0;
+    uint32_t readyEndMs_ = 0;
+    size_t readyCount_ = 0;
 };
