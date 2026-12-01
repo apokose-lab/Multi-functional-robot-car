@@ -15,3 +15,5 @@ include/secrets.h
 python_vision/.venv*/
 python_vision/datasets/
 python_vision/runs/
+pc-controller/build*/
+pc-controller/cmake-build-*/
