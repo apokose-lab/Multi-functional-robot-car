@@ -86,10 +86,7 @@ bool LidarSectorAccumulator::push(const ScanPoint& point, LidarSectors& complete
     // In-place rotation clearance outside the chassis corner circle
     const float cornerRadius = std::hypot(halfLength, halfWidth);
     const float radialDist = std::hypot(x, y);
-    if (radialDist > cornerRadius)
-    {
-        updateNearest(current.spinMm, radialDist - cornerRadius);
-    }
+    updateNearest(current.spinMm, radialDist - cornerRadius);
 
     return rotationCompleted;
 }

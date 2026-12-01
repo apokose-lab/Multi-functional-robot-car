@@ -26,6 +26,8 @@ void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
 {
     const float prevMm = ch.lastRawMm;
     ch.lastRawMm = mm;
+    ch.lastSampleMs = millis();
+    ch.newSample = true;
 
     ch.samplesMm[ch.sampleIdx] = mm;
     ch.sampleIdx = (ch.sampleIdx + 1) % 3;
@@ -79,7 +81,7 @@ void AsyncUltrasonicArray::update()
             {
                 const uint32_t dur = ch.pulseUs;
                 // Ignore < 35 us sub-6mm electrical switching spikes on motor PWM wires
-                if (dur >= 35)
+                if (dur >= 35 && dur <= ECHO_WINDOW_US)
                 {
                     // Speed of sound = 0.343 mm/us -> one-way distance = dur * 0.1715 mm
                     const float distMm = dur * 0.1715f;
@@ -102,7 +104,7 @@ void AsyncUltrasonicArray::update()
             }
             else
             {
-                // Clean 25 ms timeout with ECHO back LOW = genuine open space (> 2 m)
+                // No measurable return. The mapper must never clear glass from this value.
                 if (digitalRead(ch.echoPin) == LOW)
                 {
                     pushSample(ch, OPEN_SPACE_MM);
@@ -149,6 +151,7 @@ void ARDUINO_ISR_ATTR AsyncUltrasonicArray::handleEdge(uint8_t idx)
         return; // Ignore crosstalk or bounce on inactive channels!
     }
     Channel& ch = channels_[idx];
+    if (ch.echoDone) return;
     const uint32_t t = static_cast<uint32_t>(esp_timer_get_time());
     if (digitalRead(ch.echoPin) == HIGH)
     {

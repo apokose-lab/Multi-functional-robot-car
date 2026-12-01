@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <cstdint>
+#include <algorithm>
 
 /**
  * @file AsyncUltrasonic.h
@@ -34,6 +35,8 @@ public:
         float samplesMm[3]{OPEN_SPACE_MM, OPEN_SPACE_MM, OPEN_SPACE_MM};
         uint8_t sampleIdx = 0;
         uint8_t sampleCount = 0;
+        uint32_t lastSampleMs = 0;
+        bool newSample = false;
         float filteredMm = OPEN_SPACE_MM;
         float lastRawMm = OPEN_SPACE_MM;
     };
@@ -51,16 +54,21 @@ public:
         return idx < COUNT ? channels_[idx].filteredMm : OPEN_SPACE_MM;
     }
 
-    float lastRawMm(uint8_t idx) const
+    // A timeout with ECHO low completes a cycle. A stuck pin or rejected edge does not.
+    float motionGapMm(uint8_t idx, uint32_t now) const
     {
-        return idx < COUNT ? channels_[idx].lastRawMm : OPEN_SPACE_MM;
+        const auto& ch = channels_[idx];
+        if (!ch.sampleCount || now - ch.lastSampleMs > 350) return 0.0f;
+        // Hold the closest of the last three cycles across intermittent reflections.
+        return std::min(ch.samplesMm[0], std::min(ch.samplesMm[1], ch.samplesMm[2]));
     }
 
-    bool allReady() const
+    uint16_t takeObservation(uint8_t idx)
     {
-        return channels_[0].sampleCount >= 2 &&
-               channels_[1].sampleCount >= 2 &&
-               channels_[2].sampleCount >= 2;
+        auto& ch = channels_[idx];
+        if (!ch.newSample) return UINT16_MAX;
+        ch.newSample = false;
+        return static_cast<uint16_t>(ch.lastRawMm + 0.5f);
     }
 
 private:

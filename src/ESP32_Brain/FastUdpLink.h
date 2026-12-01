@@ -158,6 +158,7 @@ public:
                         reinterpret_cast<const uint8_t*>(&candidate), sizeof(candidate) - 1);
                     if (candidate.checksum == expected)
                     {
+                        sonarEvents_ = (candidate.flags & 8) != 0;
                         peerIp_ = udp_.remoteIP();
                         peerPort_ = udp_.remotePort();
                         hasPeer_ = true;
@@ -180,6 +181,8 @@ public:
         }
         return gotValid;
     }
+
+    bool sonarEventsRequested() const { return sonarEvents_; }
 
     void sendTelemetry(NetTelemetryPacket& pkt)
     {
@@ -291,6 +294,7 @@ public:
 
 private:
     WiFiUDP udp_;
+    bool sonarEvents_ = false;
     bool udpStarted_ = false;
     bool everConnectedSta_ = false;
     bool apFallbackStarted_ = false;

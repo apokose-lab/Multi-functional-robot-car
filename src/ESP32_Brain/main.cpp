@@ -262,26 +262,38 @@ static DirectionalClearances buildClearances(unsigned long now)
         c.spinMm  = latestLidarSectors.spinMm;
     }
 
-    // Fuse 3 non-blocking ultrasonic sensors (nearer obstacle wins; >2000mm = open space)
-    // Apply immediately even during first 100ms after boot using each sensor's latest reading!
-    {
-        const float usF = ultrasonics.clearanceMm(0);
-        const float usL = ultrasonics.clearanceMm(1);
-        const float usR = ultrasonics.clearanceMm(2);
-        if (usF < c.frontMm) c.frontMm = usF;
-        if (usL < c.leftMm)  c.leftMm  = usL;
-        if (usR < c.rightMm) c.rightMm = usR;
-
-        // Also protect pure rotation if any ultrasonic sees an object right next to chassis (< 75 mm)
-        const float minUs = std::min(usF, std::min(usL, usR));
-        if (minUs < c.spinMm) c.spinMm = minUs;
-    }
+    // Refresh the clock after sensor updates (an echo may have finished this millisecond).
+    const uint32_t sampleNow = millis();
+    const float front = ultrasonics.motionGapMm(0, sampleNow);
+    const float left = ultrasonics.motionGapMm(1, sampleNow);
+    const float right = ultrasonics.motionGapMm(2, sampleNow);
+    c.frontMm = std::min(c.frontMm, front);
+    c.leftMm = std::min(c.leftMm, left);
+    c.rightMm = std::min(c.rightMm, right);
+    c.spinMm = std::min(c.spinMm, sonarSpinGap(front, left, right,
+                        DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
     return c;
 }
 
 // =============================================================================
 // 4. SETUP & MAIN REAL-TIME LOOP
 // =============================================================================
+static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
+                           const DirectionalClearances& c, bool closeApproach)
+{
+    applyProximitySlowdown(vx, vy, c, closeApproach);
+    const uint8_t bits = evaluateDirectionalSafety(vx, vy, omega, c, closeApproach);
+    const bool bx = bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK);
+    const bool by = bits & (SAFETY_BLOCK_LEFT | SAFETY_BLOCK_RIGHT);
+    // Also cut residual slew when the PC has already withdrawn the turn request.
+    const bool bs = c.spinMm <= 45.0f;
+    if (bx) vx = 0;
+    if (by) vy = 0;
+    if (bs) omega = 0;
+    wheels.brakeBlockedAxes(bx, by, bs);
+    return bits;
+}
+
 void setup()
 {
     Serial0.end(); // Free GPIO 43/44 for MotionSerial
@@ -411,22 +423,7 @@ void loop()
             int16_t safeOmega = activeCmd.omega;
 
             if (!bypassSafety)
-            {
-                applyProximitySlowdown(safeVx, safeVy, clearances, closeApproach);
-                safetyFlags = evaluateDirectionalSafety(
-                    safeVx, safeVy, safeOmega, clearances, closeApproach);
-
-                if (safetyFlags != SAFETY_CLEAR)
-                {
-                    const bool blkX = (safetyFlags & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
-                    const bool blkY = (safetyFlags & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) != 0;
-                    const bool blkS = (safetyFlags & SAFETY_BLOCK_SPIN) != 0;
-                    if (blkX) safeVx = 0;
-                    if (blkY) safeVy = 0;
-                    if (blkS) safeOmega = 0;
-                    wheels.brakeBlockedAxes(blkX, blkY, blkS);
-                }
-            }
+                safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach);
 
             const auto pidMode = activeCmd.pidMode <= 2
                 ? static_cast<PidControlMode>(activeCmd.pidMode)
@@ -436,18 +433,17 @@ void loop()
     }
     else if (currentMode == MODE_LOCAL_DEMO)
     {
+        int16_t vx = 0, vy = 0, omega = 0;
         if (clearances.frontMm > 350.0f)
         {
-            int16_t vyBias = 0;
-            if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vyBias = -55;
-            else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vyBias = 55;
-            wheels.setTarget(100, vyBias, 0, PidControlMode::OPEN_LOOP_RAMPED);
+            vx = 100;
+            if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vy = -55;
+            else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vy = 55;
         }
         else
-        {
-            const int16_t turnDir = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
-            wheels.setTarget(0, 0, turnDir, PidControlMode::OPEN_LOOP_RAMPED);
-        }
+            omega = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
+        safetyFlags = guardMotion(vx, vy, omega, clearances, false);
+        wheels.setTarget(vx, vy, omega, PidControlMode::OPEN_LOOP_RAMPED);
     }
     else
     {
@@ -476,8 +472,10 @@ void loop()
         }
         for (int i = 0; i < 3; ++i)
         {
+            const uint16_t event = ultrasonics.takeObservation(i);
             const float u = ultrasonics.clearanceMm(i);
-            tel.usMm[i] = static_cast<uint16_t>(constrain(std::lround(u), 0L, 9999L));
+            tel.usMm[i] = netLink.sonarEventsRequested() ? event :
+                static_cast<uint16_t>(constrain(std::lround(u), 0L, 9999L));
         }
         tel.lidarSectorMm[0] = static_cast<uint16_t>(constrain(std::lround(clearances.frontMm), 0L, 9999L));
         tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm),  0L, 9999L));
@@ -486,6 +484,7 @@ void loop()
         tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm),  0L, 9999L));
         tel.lidarHz10 = lidarHz10;
         tel.armStatus = armStatus;
+        if (netLink.sonarEventsRequested()) tel.version = 3;
         netLink.sendTelemetry(tel);
     }
 

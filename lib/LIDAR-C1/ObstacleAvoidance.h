@@ -2,6 +2,8 @@
 
 #include "LidarSectors.h"
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 
 enum SafetyBlockBits : uint8_t
 {
@@ -22,13 +24,14 @@ struct DirectionalClearances
     float spinMm  = LidarSectors::OPEN_MM;
 };
 
-/**
- * @brief Evaluates ONLY the directions into which the robot is actually moving!
- *        - Rear obstacles NEVER block forward motion (vx > 0) or strafing!
- *        - Open space (> 200 cm ultrasonic / no LiDAR hit) is treated as CLEAR, never Unknown!
- *        - Pure in-place rotation checks only tight corner spin clearance (~45 mm), so the
- *          robot can turn freely next to walls without getting stuck.
- */
+// Convert edge gaps from face-mounted sonar to distance beyond the swept corner circle.
+inline float sonarSpinGap(float front, float left, float right, float length, float width)
+{
+    const float radius = std::hypot(length * 0.5f, width * 0.5f);
+    const float nearest = std::min(length * 0.5f + front, width * 0.5f + std::min(left, right));
+    return std::max(0.0f, nearest - radius);
+}
+
 inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
                                    const DirectionalClearances& c,
                                    bool closeApproachMode = false)
@@ -96,7 +99,7 @@ inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega,
     {
         blocked |= SAFETY_BLOCK_RIGHT;
     }
-    if (vx == 0 && vy == 0 && omega != 0 && c.spinMm <= spinStopMm)
+    if (omega != 0 && c.spinMm <= spinStopMm)
     {
         blocked |= SAFETY_BLOCK_SPIN;
     }
