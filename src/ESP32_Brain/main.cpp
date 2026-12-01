@@ -263,7 +263,7 @@ static DirectionalClearances buildClearances(unsigned long now)
     }
 
     // Fuse 3 non-blocking ultrasonic sensors (nearer obstacle wins; >2000mm = open space)
-    if (ultrasonics.allReady())
+    // Apply immediately even during first 100ms after boot using each sensor's latest reading!
     {
         const float usF = ultrasonics.clearanceMm(0);
         const float usL = ultrasonics.clearanceMm(1);
@@ -271,6 +271,10 @@ static DirectionalClearances buildClearances(unsigned long now)
         if (usF < c.frontMm) c.frontMm = usF;
         if (usL < c.leftMm)  c.leftMm  = usL;
         if (usR < c.rightMm) c.rightMm = usR;
+
+        // Also protect pure rotation if any ultrasonic sees an object right next to chassis (< 75 mm)
+        const float minUs = std::min(usF, std::min(usL, usR));
+        if (minUs < c.spinMm) c.spinMm = minUs;
     }
     return c;
 }
@@ -414,9 +418,13 @@ void loop()
 
                 if (safetyFlags != SAFETY_CLEAR)
                 {
-                    if (safetyFlags & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) safeVx = 0;
-                    if (safetyFlags & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) safeVy = 0;
-                    if (safetyFlags & SAFETY_BLOCK_SPIN) safeOmega = 0;
+                    const bool blkX = (safetyFlags & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
+                    const bool blkY = (safetyFlags & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) != 0;
+                    const bool blkS = (safetyFlags & SAFETY_BLOCK_SPIN) != 0;
+                    if (blkX) safeVx = 0;
+                    if (blkY) safeVy = 0;
+                    if (blkS) safeOmega = 0;
+                    wheels.brakeBlockedAxes(blkX, blkY, blkS);
                 }
             }
 

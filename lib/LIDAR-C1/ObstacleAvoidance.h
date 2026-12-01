@@ -35,30 +35,36 @@ inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
 {
     if (closeApproachMode) return;
 
-    // Smooth linear deceleration zone (310..560 mm ahead) so robot brakes gently before stopping!
-    if (vx > 0 && c.frontMm > 310.0f && c.frontMm < 560.0f)
+    // Smooth linear deceleration zone (190..480 mm ahead) so robot slows to ~8 cm/s before stopping!
+    if (vx > 0 && c.frontMm > 190.0f && c.frontMm < 480.0f)
     {
-        const float ratio = (c.frontMm - 310.0f) / (560.0f - 310.0f);
-        const int16_t cap = static_cast<int16_t>(60.0f + ratio * 120.0f);
+        const float ratio = (c.frontMm - 190.0f) / (480.0f - 190.0f);
+        const int16_t cap = static_cast<int16_t>(52.0f + ratio * 125.0f);
         if (vx > cap) vx = cap;
     }
-    else if (vx < 0 && c.backMm > 220.0f && c.backMm < 440.0f)
+    else if (vx < 0 && c.backMm > 170.0f && c.backMm < 400.0f)
     {
-        const float ratio = (c.backMm - 220.0f) / (440.0f - 220.0f);
-        const int16_t cap = static_cast<int16_t>(60.0f + ratio * 110.0f);
+        const float ratio = (c.backMm - 170.0f) / (400.0f - 170.0f);
+        const int16_t cap = static_cast<int16_t>(52.0f + ratio * 115.0f);
         if (-vx > cap) vx = -cap;
     }
 
-    if (vy > 0 && c.leftMm > 240.0f && c.leftMm < 440.0f)
+    // Slow forward speed if grazing close to a low side obstacle (< 140 mm)
+    if (vx > 0 && (c.leftMm < 140.0f || c.rightMm < 140.0f))
     {
-        const float ratio = (c.leftMm - 240.0f) / (440.0f - 240.0f);
-        const int16_t cap = static_cast<int16_t>(65.0f + ratio * 110.0f);
+        if (vx > 60) vx = 60;
+    }
+
+    if (vy > 0 && c.leftMm > 165.0f && c.leftMm < 380.0f)
+    {
+        const float ratio = (c.leftMm - 165.0f) / (380.0f - 165.0f);
+        const int16_t cap = static_cast<int16_t>(58.0f + ratio * 115.0f);
         if (vy > cap) vy = cap;
     }
-    else if (vy < 0 && c.rightMm > 240.0f && c.rightMm < 440.0f)
+    else if (vy < 0 && c.rightMm > 165.0f && c.rightMm < 380.0f)
     {
-        const float ratio = (c.rightMm - 240.0f) / (440.0f - 240.0f);
-        const int16_t cap = static_cast<int16_t>(65.0f + ratio * 110.0f);
+        const float ratio = (c.rightMm - 165.0f) / (380.0f - 165.0f);
+        const int16_t cap = static_cast<int16_t>(58.0f + ratio * 115.0f);
         if (-vy > cap) vy = -cap;
     }
 }
@@ -67,10 +73,10 @@ inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega,
                                          const DirectionalClearances& c,
                                          bool closeApproachMode = false)
 {
-    const float frontStopMm = closeApproachMode ? 120.0f : 310.0f;
-    const float backStopMm  = 220.0f;
-    const float sideStopMm  = closeApproachMode ? 140.0f : 240.0f;
-    const float spinStopMm  = 50.0f;
+    const float frontStopMm = closeApproachMode ? 105.0f : 190.0f;
+    const float backStopMm  = 170.0f;
+    const float sideStopMm  = closeApproachMode ? 115.0f : 165.0f;
+    const float spinStopMm  = 45.0f;
 
     uint8_t blocked = SAFETY_CLEAR;
 

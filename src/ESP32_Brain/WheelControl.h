@@ -59,6 +59,25 @@ public:
         transmitZero();
     }
 
+    // Zero-lag obstacle brake: cutting PWM to 0 draws zero battery current (no brownout!)
+    // and stops the blocked axis immediately instead of coasting through a ramp!
+    void brakeBlockedAxes(bool blockX, bool blockY, bool blockSpin)
+    {
+        bool changed = false;
+        if (blockX && rampedVx_ != 0.0f)    { rampedVx_ = 0.0f; targetVx_ = 0; changed = true; }
+        if (blockY && rampedVy_ != 0.0f)    { rampedVy_ = 0.0f; targetVy_ = 0; changed = true; }
+        if (blockSpin && rampedOmega_ != 0.0f) { rampedOmega_ = 0.0f; targetOmega_ = 0; changed = true; }
+        if (changed && targetVx_ == 0 && targetVy_ == 0 && targetOmega_ == 0)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                integral_[i] = 0.0f;
+                cmdPwm_[i] = 0;
+            }
+            transmitZero();
+        }
+    }
+
     void triggerBeep()
     {
         buzzerPending_ = 1;
