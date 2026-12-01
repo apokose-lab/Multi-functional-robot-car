@@ -7,6 +7,9 @@
 ESP32_Brain/.pio/
 Arduino_Motor/.pio/
 **/.vscode/
+.idea/
+cmake-build-*/
+compile_commands.json
 compile_commands.json
 include/secrets.h
 python_vision/.venv*/
