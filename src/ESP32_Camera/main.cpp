@@ -29,18 +29,21 @@ void setup() {
     WiFi.setSleep(false);
     WiFi.setTxPower(WIFI_POWER_17dBm);
     WiFi.setAutoReconnect(true);
+    // Fixed IP on Windows Mobile Hotspot (192.168.137.0/24) so camera URL is always http://192.168.137.51/stream
+    const IPAddress staticIp(192, 168, 137, 51);
+    const IPAddress gateway(192, 168, 137, 1);
+    const IPAddress subnet(255, 255, 255, 0);
+    WiFi.config(staticIp, gateway, subnet, gateway);
     WiFi.begin(ssid, password);
 
     int attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 30) {
+    while (WiFi.status() != WL_CONNECTED) {
         delay(1000);
-        Serial.printf("Wi-Fi status: %d\n", WiFi.status());
         attempts++;
-    }
-
-    if (WiFi.status() != WL_CONNECTED) {
-        Serial.println("[ERROR] Wi-Fi connection failed!");
-        return;
+        Serial.printf("Waiting for Wi-Fi '%s' (%ds, status=%d)...\n", ssid, attempts, WiFi.status());
+        if (attempts % 30 == 0) {
+            WiFi.reconnect();
+        }
     }
 
     Serial.println("[OK] Wi-Fi connected!");

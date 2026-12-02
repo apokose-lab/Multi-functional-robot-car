@@ -416,7 +416,7 @@ int main(int argc, char** argv)
             {
                 const std::string act = jsonString(body, "action").value_or("");
                 const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
-                const double defaultDist = lc.valid ? std::clamp(lc.xCm, 10.0, 21.0) : rt.mission.visualPickDistCm();
+                const double defaultDist = lc.valid ? std::clamp(lc.xCm, 8.0, 21.0) : rt.mission.visualPickDistCm();
                 const double distCm = std::clamp(jsonNumber(body, "distCm").value_or(defaultDist), 8.0, 25.0);
                 const int16_t distMm = static_cast<int16_t>(std::lround(distCm * 10.0));
 
@@ -643,7 +643,7 @@ int main(int argc, char** argv)
                 {
                     const uint8_t udpAction = (task.action == ArmActionType::PICK_UP) ? 1 : 2;
                     const int16_t distMm = static_cast<int16_t>(
-                        std::lround(std::clamp(task.targetDistFromUsCm, 10.0, 21.0) * 10.0));
+                        std::lround(std::clamp(task.targetDistFromUsCm, 8.0, 21.0) * 10.0));
 
                     if (task.taskId != rt.hwArmTaskId)
                     {

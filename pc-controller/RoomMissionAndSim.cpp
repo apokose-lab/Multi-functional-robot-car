@@ -196,9 +196,9 @@ void RoomCoverageMission::reportLiveCameraPaper(double xCm, double yCm, double c
     }
     else
     {
-        // Light EMA smoothing to damp single-frame YOLO box jitter while staying fast at 16 Hz
-        visualFilteredXCm_ = 0.55 * visualFilteredXCm_ + 0.45 * xCm;
-        visualFilteredYCm_ = 0.55 * visualFilteredYCm_ + 0.45 * yCm;
+        // Fast low-lag EMA smoothing to damp single-frame YOLO box jitter without causing centering overshoot
+        visualFilteredXCm_ = 0.40 * visualFilteredXCm_ + 0.60 * xCm;
+        visualFilteredYCm_ = 0.40 * visualFilteredYCm_ + 0.60 * yCm;
     }
     liveCam_.valid = true;
     liveCam_.xCm = xCm;
@@ -228,11 +228,13 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
     DriveCmd cmd{};
     cmd.closeApproach = true;
 
-    constexpr double CAM_STALE_SEC = 0.60;
-    constexpr double Y_ALIGN_ENTER_CM = 1.5;
-    constexpr double Y_ALIGN_EXIT_CM  = 2.6; // Hysteresis prevents rotate/drive chatter
-    constexpr double X_ALIGN_TOL_CM   = 1.5;
-    constexpr double SETTLE_REQ_SEC   = 0.35;
+    constexpr double CAM_STALE_SEC    = 0.65;
+    constexpr double Y_COARSE_ENTER   = 2.0;  // Enter approach once within +-2.0 cm when far
+    constexpr double Y_COARSE_EXIT    = 3.5;  // Re-rotate only if far and drifted > 3.5 cm
+    constexpr double X_ALIGN_TOL_CM   = 1.0;  // Tight forward distance tolerance (+-1.0 cm)
+    constexpr double Y_FINE_LOCK_CM   = 0.8;  // Strict lateral center lock before PICK (+-0.8 cm!)
+    constexpr double Y_RAW_GUARD_CM   = 1.1;  // Raw frame check prevents EMA lag from triggering off-center PICK
+    constexpr double SETTLE_REQ_SEC   = 0.45;
 
     if (!liveCam_.valid || (nowSec - liveCam_.updatedAtSec > CAM_STALE_SEC))
     {
@@ -245,27 +247,28 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
     const double yCm = visualFilteredYCm_;
     const double xErr = xCm - visualPickDistCm_;
 
-    // Update rotate/drive phase hysteresis
+    // Update coarse rotate/approach hysteresis (used when paper is far or wide off-axis)
     if (!visualYawAligned_)
     {
-        if (std::abs(yCm) <= Y_ALIGN_ENTER_CM)
+        if (std::abs(yCm) <= Y_COARSE_ENTER)
         {
             visualYawAligned_ = true;
         }
     }
-    else if (std::abs(yCm) > Y_ALIGN_EXIT_CM)
+    else if (std::abs(yCm) > Y_COARSE_EXIT)
     {
         visualYawAligned_ = false;
     }
 
-    // Phase 1: Rotate in place until y -> 0 (y > 0 is robot RIGHT => rotate CW => omega < 0)
-    if (!visualYawAligned_)
+    // Phase 1: Coarse Rotate in place ONLY when far (x > 30 cm) or wide off-axis (|y| > 6.5 cm)
+    // (y > 0 is robot RIGHT => rotate CW => omega < 0)
+    if (!visualYawAligned_ && (xCm > 30.0 || std::abs(yCm) > 6.5))
     {
         visualSettleStartSec_ = -1.0;
-        const int maxSpin = std::min(108, tuning.maxTurnPwm);
-        int omegaCmd = static_cast<int>(std::lround(-yCm * 8.5));
-        if (omegaCmd > 0 && omegaCmd < 58) omegaCmd = 58;
-        if (omegaCmd < 0 && omegaCmd > -58) omegaCmd = -58;
+        const int maxSpin = std::min(84, tuning.maxTurnPwm);
+        int omegaCmd = static_cast<int>(std::lround(-yCm * 7.0));
+        if (omegaCmd > 0 && omegaCmd < 52) omegaCmd = 52;
+        if (omegaCmd < 0 && omegaCmd > -52) omegaCmd = -52;
         cmd.omega = std::clamp(omegaCmd, -maxSpin, maxSpin);
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Rotating to y=0 (x=%.1fcm, y=%+.1fcm)", xCm, yCm);
@@ -273,29 +276,46 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
         return cmd;
     }
 
-    // Phase 2: Drive forward/backward until x -> visualPickDistCm_ (default 18.5 cm)
+    // Phase 2: Drive forward/backward to x = visualPickDistCm_ WHILE Mecanum-strafing vy toward y = 0!
+    // (+vy = strafe LEFT, -vy = strafe RIGHT; y > 0 is RIGHT => vy < 0)
     if (std::abs(xErr) > X_ALIGN_TOL_CM)
     {
         visualSettleStartSec_ = -1.0;
-        const int maxFwd = std::min(105, tuning.cruiseSpeedPwm);
-        int vxCmd = static_cast<int>(std::lround(xErr * 10.0));
-        if (vxCmd > 0 && vxCmd < 55) vxCmd = 55;
-        if (vxCmd < 0 && vxCmd > -55) vxCmd = -55;
+        const int maxFwd = std::min(88, tuning.cruiseSpeedPwm);
+        int vxCmd = static_cast<int>(std::lround(xErr * 9.0));
+        if (vxCmd > 0 && vxCmd < 52) vxCmd = 52;
+        if (vxCmd < 0 && vxCmd > -52) vxCmd = -52;
         cmd.vx = std::clamp(vxCmd, -maxFwd, maxFwd);
 
-        // Gentle steering trim if slightly off-center while advancing
-        if (std::abs(yCm) > 0.7)
+        if (std::abs(yCm) > 0.6)
         {
-            cmd.omega = std::clamp(static_cast<int>(std::lround(-yCm * 16.0)), -34, 34);
+            const int maxLat = std::min(68, tuning.approachSpeedPwm);
+            cmd.vy = std::clamp(static_cast<int>(std::lround(-yCm * 15.0)), -maxLat, maxLat);
         }
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Driving to x=%.1fcm (x=%.1fcm, y=%+.1fcm)",
+        std::snprintf(buf, sizeof(buf), "Aligning x->%.1f & y->0 (x=%.1f, y=%+.1fcm)",
                       visualPickDistCm_, xCm, yCm);
         visualPickStatus_ = buf;
         return cmd;
     }
 
-    // Phase 3: Both y and x are inside tolerance -> hold stopped for 0.35s to settle, then PICK!
+    // Phase 3: Pure slow Mecanum strafe (vy) at pickup distance until paper is dead-center (|y| <= 0.8 cm)!
+    // Never triggers PICK if lateral offset is still outside +-0.8 cm (or raw frame > +-1.1 cm).
+    if (std::abs(yCm) > Y_FINE_LOCK_CM || std::abs(liveCam_.yCm) > Y_RAW_GUARD_CM)
+    {
+        visualSettleStartSec_ = -1.0;
+        const int maxStrafe = std::min(76, tuning.approachSpeedPwm + 4);
+        int vyCmd = static_cast<int>(std::lround(-yCm * 15.0));
+        if (vyCmd > 0 && vyCmd < 56) vyCmd = 56;
+        if (vyCmd < 0 && vyCmd > -56) vyCmd = -56;
+        cmd.vy = std::clamp(vyCmd, -maxStrafe, maxStrafe);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Strafing to center y=0 (x=%.1f, y=%+.1fcm)", xCm, yCm);
+        visualPickStatus_ = buf;
+        return cmd;
+    }
+
+    // Phase 4: Both x (+-1.0 cm) and y (+-0.8 cm) are tightly locked -> hold stopped 0.45s to settle, then PICK!
     if (visualSettleStartSec_ < 0.0)
     {
         visualSettleStartSec_ = nowSec;
@@ -304,16 +324,16 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
     if (settledSec >= SETTLE_REQ_SEC)
     {
         outReadyToPick = true;
-        // Clamp final pick distance to verified ServoArm IK workspace [10..21 cm] with xOffsetCm=5cm
-        outLockedDistCm = std::clamp(xCm, 10.0, 21.0);
+        // Clamp final pick distance to verified ServoArm IK workspace [8..21 cm] with xOffsetCm=5cm
+        outLockedDistCm = std::clamp(xCm, 8.0, 21.0);
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Aligned! Sending Arm PICK (%.1fcm)", outLockedDistCm);
+        std::snprintf(buf, sizeof(buf), "Centered! Sending Arm PICK (%.1fcm, y=%+.1f)", outLockedDistCm, yCm);
         visualPickStatus_ = buf;
         return {};
     }
 
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "Settling %.2fs (x=%.1fcm, y=%+.1fcm)", settledSec, xCm, yCm);
+    std::snprintf(buf, sizeof(buf), "Locking center %.2fs (x=%.1f, y=%+.1fcm)", settledSec, xCm, yCm);
     visualPickStatus_ = buf;
     return {};
 }
@@ -859,11 +879,11 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
         }
         else
         {
-            // When real calibrated camera sees a paper within close visual-servoing range (<= 45 cm),
-            // use closed-loop camera alignment (rotate y->0, then drive x->target) for mm-accurate pickup!
+            // When real calibrated camera sees a paper within close visual-servoing range (<= 55 cm),
+            // use closed-loop Mecanum camera alignment (rotate/approach/strafe y->0, x->target) for mm-accurate pickup!
             const bool useLiveVisualServo =
-                liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.50) &&
-                (liveCam_.xCm <= 45.0) && (std::abs(liveCam_.yCm) <= 28.0);
+                liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 1.20) &&
+                (liveCam_.xCm <= 55.0) && (std::abs(liveCam_.yCm) <= 32.0);
 
             if (useLiveVisualServo)
             {
@@ -919,7 +939,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
                         activeArmTask_.paperId = papers_[activePaperIdx_].id;
                         activeArmTask_.targetForwardMm = fwdMm;
                         activeArmTask_.targetLeftMm    = -s * dx + c * dy;
-                        activeArmTask_.targetDistFromUsCm = std::clamp((fwdMm * 0.1) - 12.5, 10.0, 21.0);
+                        activeArmTask_.targetDistFromUsCm = std::clamp((fwdMm * 0.1) - 12.5, 8.0, 21.0);
                         armActionStartedSec_ = nowSec;
                         stage_ = MissionStage::WAITING_ARM_PICKUP;
                         step.drive = {};

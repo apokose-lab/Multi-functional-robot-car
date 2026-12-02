@@ -17,8 +17,8 @@
  *   - 2D sagittal-plane 3-DOF Inverse Kinematics solver with configurable link geometry
  *
  * Cytron Motion 2350 Pro Servo Pin Mapping (Onboard 5V Servo Ports 1..5):
- *   - GP0 (Servo 1, PWM0-A): J1_S1   - Base Lift Left  (DFRobot SER0049)
- *   - GP1 (Servo 2, PWM0-B): J1_S2   - Base Lift Right (DFRobot SER0049, inverted 180 - angle)
+ *   - GP1 (Servo 2, PWM0-B): J1_S1   - Base Lift Left  (DFRobot SER0049)
+ *   - GP0 (Servo 1, PWM0-A): J1_S2   - Base Lift Right (DFRobot SER0049, inverted 180 - angle)
  *   - GP2 (Servo 3, PWM1-A): J2      - Mid / Elbow     (DFRobot SER0049)
  *   - GP3 (Servo 4, PWM1-B): J3      - Wrist           (TowerPro MG90S)
  *   - GP4 (Servo 5, PWM2-A): J4_GRIP - Gripper         (TowerPro MG90S)
@@ -43,7 +43,7 @@ struct ArmGeometryConfig {
                                          // (+value if front US is ahead of J1, -value if behind)
 
     // Default grasping target parameters
-    float defaultPickHeightCm  = 3.0f;   // Default object grasp height above floor when height <= 0 (30 mm)
+    float defaultPickHeightCm  = 4.5f;   // Default object grasp height above floor (clears floor & prevents wheelie!)
     float approachFromVertDeg  = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
                                          // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
     float pitchSearchWindowDeg = 25.0f;  // Fallback +/- pitch search window if exact angle exceeds a joint limit
@@ -51,14 +51,16 @@ struct ArmGeometryConfig {
     float minJointClearanceCm  = 1.5f;   // Minimum allowed height of J2/J3 joints above ground during IK
 
     // Mechanical fine-tuning angle offsets (degrees added to IK-solved servo angles)
+    // -5 deg on J2 compensates mild downward elastic/gear flex of the single 9g SER0049 under gravity
     float j1OffsetDeg          = 0.0f;
-    float j2OffsetDeg          = 0.0f;
+    float j2OffsetDeg          = -5.0f;
     float j3OffsetDeg          = 0.0f;
 
     // Carry (rest-while-holding) pose after PICK completes (matches PARK so J1..J3 auto-release)
+    // J1=40, J2=170, J3=40 keeps gripper dead-level horizontal at z ≈ 10 cm (below LiDAR, above front US)
     float carryJ1Deg           = 40.0f;
     float carryJ2Deg           = 170.0f;
-    float carryJ3Deg           = 0.0f;
+    float carryJ3Deg           = 40.0f;
 };
 
 /**
@@ -79,8 +81,8 @@ public:
     // =========================================================================
     // 1. Hardware Pin Assignments (Cytron Motion 2350 Pro Servo Ports 1..5)
     // =========================================================================
-    static constexpr uint8_t PIN_J1_S1   = 0; // GP0 - Base Left  (SER0049, PWM0-A)
-    static constexpr uint8_t PIN_J1_S2   = 1; // GP1 - Base Right (SER0049, PWM0-B, inverted)
+    static constexpr uint8_t PIN_J1_S1   = 1; // GP1 - Base Left  (SER0049, PWM0-B)
+    static constexpr uint8_t PIN_J1_S2   = 0; // GP0 - Base Right (SER0049, PWM0-A, inverted)
     static constexpr uint8_t PIN_J2      = 2; // GP2 - Elbow      (SER0049, PWM1-A)
     static constexpr uint8_t PIN_J3      = 3; // GP3 - Wrist      (MG90S,   PWM1-B)
     static constexpr uint8_t PIN_J4_GRIP = 4; // GP4 - Gripper    (MG90S,   PWM2-A)
@@ -98,25 +100,29 @@ public:
     static constexpr float GRIP_CLOSE = 30.0f;
     static constexpr float GRIP_OPEN  = 90.0f;
 
-    // Ready (unfolded) & Park (rest / auto-release) presets
-    static constexpr float READY_J1 = 90.0f;
-    static constexpr float READY_J2 = 90.0f;
-    static constexpr float READY_J3 = 90.0f;
+    // Ready (unfolded), Safe Transit, & Park (rest / auto-release) presets
+    // READY_J2=65, READY_J3=115 keeps gripper horizontal while reducing cantilever load on J2 (SER0049)
+    static constexpr float READY_J1        = 90.0f;
+    static constexpr float READY_J2        = 65.0f;
+    static constexpr float READY_J3        = 115.0f;
+    static constexpr float SAFE_TRANSIT_J1 = 65.0f; // Safe clearance pose between rear LiDAR tower & front camera
+    static constexpr float SAFE_TRANSIT_J2 = 85.0f; // Midpoint J2 angle so Link 2 never swings back into rear LiDAR
+    static constexpr float CLEAR_LIDAR_J1  = 95.0f; // Forward J1 angle before opening J2 past 85 deg
 
     static constexpr float PARK_J1  = 40.0f;
     static constexpr float PARK_J2  = 170.0f;
-    static constexpr float PARK_J3  = 0.0f;      // Folded rest angle for J3 wrist
+    static constexpr float PARK_J3  = 40.0f;     // Horizontal forward at z ≈ 10 cm (clears LiDAR & front US)
     static constexpr float PARK_J4  = GRIP_OPEN; // Open & relaxed
 
     // Anti-vibration & smooth-motion timing constants
     static constexpr uint32_t UPDATE_INTERVAL_MS    = 20;   // 50Hz non-blocking update tick
-    static constexpr uint32_t WAKE_STABILIZE_MS     = 80;   // Hold initial angle before ramping (4 PWM cycles)
-    static constexpr uint32_t RELEASE_SETTLE_MS     = 250;  // Settle time at rest angle before 0% duty
-    static constexpr uint32_t SEQ_PAUSE_MS          = 300;  // Inter-joint damping pause
+    static constexpr uint32_t WAKE_STABILIZE_MS     = 100;  // Hold initial angle before ramping (5 PWM cycles; eliminates J1 shudder)
+    static constexpr uint32_t RELEASE_SETTLE_MS     = 220;  // Settle time at rest angle before 0% duty
+    static constexpr uint32_t SEQ_PAUSE_MS          = 150;  // Inter-joint damping pause (stops inertia without overloading J2)
     static constexpr float    RELEASE_TOLERANCE_DEG = 0.5f; // Tolerance to trigger auto-release
 
     static constexpr uint8_t NUM_JOINTS = 4;
-    static constexpr uint8_t MAX_QUEUE  = 16;
+    static constexpr uint8_t MAX_QUEUE  = 20;
 
     ServoArm();
 
@@ -126,7 +132,7 @@ public:
 
     /**
      * @brief Initializes all 5 RP2350 hardware PWM channels at 50Hz, 0% duty cycle (relaxed).
-     *        Assumes the physical arm starts near the rest pose (40, 170, 0, GRIP_OPEN).
+     *        Assumes the physical arm starts near the rest pose (40, 170, 40, GRIP_OPEN).
      */
     void begin();
 
@@ -182,7 +188,7 @@ public:
     /** @brief Unfold bottom-up (J1 -> J2 -> J3) to READY pose (90, 90, 90). */
     void cmdReady();
 
-    /** @brief Fold top-down (J4 -> J3 -> J2 -> J1) to PARK pose (40, 170, 0, OPEN) and auto-release all joints. */
+    /** @brief Fold top-down (lifting J1 to 90 if leaning forward, then J4 -> J3 -> J2 -> J1) to PARK pose (40, 170, 40, OPEN) and auto-release all joints. */
     void cmdPark();
 
     /** @brief Open gripper to GRIP_OPEN (auto-releases J4 upon arrival). */

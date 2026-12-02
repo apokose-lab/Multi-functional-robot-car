@@ -186,10 +186,12 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
             }
         }
 
-        // 2. Explicit fallbacks for Windows Mobile Hotspot (192.168.137.255) & ESP32 SoftAP (192.168.4.1)
-        in_addr hsAddr{}, apAddr{};
+        // 2. Explicit fallbacks for static Brain IP (192.168.137.50), Windows Hotspot broadcast, & ESP32 SoftAP
+        in_addr staticBrainAddr{}, hsAddr{}, apAddr{};
+        inet_pton(AF_INET, "192.168.137.50", &staticBrainAddr);
         inet_pton(AF_INET, "192.168.137.255", &hsAddr);
         inet_pton(AF_INET, "192.168.4.1", &apAddr);
+        sendProbeTo(staticBrainAddr.s_addr);
         sendProbeTo(hsAddr.s_addr);
         sendProbeTo(apAddr.s_addr);
     }

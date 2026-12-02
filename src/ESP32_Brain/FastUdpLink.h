@@ -115,6 +115,11 @@ public:
         WiFi.setSleep(false); // Eliminate Wi-Fi modem sleep lag spikes
         WiFi.setTxPower(WIFI_POWER_15dBm); // Reduce peak RF current spikes on shared 5V/3.3V rail!
         WiFi.setAutoReconnect(true);
+        // Fixed IP on Windows Mobile Hotspot (192.168.137.0/24) so IP never changes across reboots
+        const IPAddress staticIp(192, 168, 137, 50);
+        const IPAddress gateway(192, 168, 137, 1);
+        const IPAddress subnet(255, 255, 255, 0);
+        WiFi.config(staticIp, gateway, subnet, gateway);
         WiFi.begin(STA_SSID, STA_PASS);
         bootMs_ = millis();
         udp_.begin(UDP_PORT);

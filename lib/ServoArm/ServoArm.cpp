@@ -16,13 +16,15 @@ namespace {
 }
 
 ServoArm::ServoArm() {
-    // Initialize joint definitions matching the verified Arduino R4 parameters,
-    // with J3 resting / auto-release angle set to PARK_J3 (0.0 deg).
-    // All joints boot detached (0% duty) assuming physical arm rests near rest pose.
-    joints_[0] = {15.0f,    165.0f,   PARK_J1, PARK_J1, PARK_J1, PARK_J1, 110, 145, 0, 0, false, false, false, false, 0}; // J1: Base (Dual SER0049)
-    joints_[1] = { 5.0f,    175.0f,   PARK_J2, PARK_J2, PARK_J2, PARK_J2,  45,  75, 0, 0, false, false, false, false, 0}; // J2: Mid  (SER0049)
-    joints_[2] = { 0.0f,    180.0f,   PARK_J3, PARK_J3, PARK_J3, PARK_J3,  30,  50, 0, 0, false, false, false, false, 0}; // J3: Wrist (MG90S)
-    joints_[3] = {GRIP_MIN, GRIP_MAX, PARK_J4, PARK_J4, PARK_J4, PARK_J4,  25,  40, 0, 0, false, false, false, false, 0}; // J4: Gripper (MG90S)
+    // Initialize joint definitions:
+    //   - J1 (dual SER0049): gentle wake (75 ms/deg) eliminates startup shudder; brisk already-awake (38 ms/deg)
+    //     keeps J2's total extended hold time well under the SER0049 5s overload cutoff!
+    //   - J2 (single 9g SER0049): balanced (26/34 ms/deg) — no inertia slam into LiDAR, no 5s timeout sag
+    // All joints boot detached (0% duty) assuming physical arm rests near PARK (40, 170, 40, OPEN).
+    joints_[0] = {15.0f,    165.0f,   PARK_J1, PARK_J1, PARK_J1, PARK_J1, 38, 75, 0, 0, false, false, false, false, 0}; // J1: Base (Dual SER0049)
+    joints_[1] = { 5.0f,    175.0f,   PARK_J2, PARK_J2, PARK_J2, PARK_J2, 26, 34, 0, 0, false, false, false, false, 0}; // J2: Mid  (SER0049)
+    joints_[2] = { 0.0f,    180.0f,   PARK_J3, PARK_J3, PARK_J3, PARK_J3, 18, 24, 0, 0, false, false, false, false, 0}; // J3: Wrist (MG90S)
+    joints_[3] = {GRIP_MIN, GRIP_MAX, PARK_J4, PARK_J4, PARK_J4, PARK_J4, 14, 20, 0, 0, false, false, false, false, 0}; // J4: Gripper (MG90S)
 }
 
 // ============================================================================
@@ -473,25 +475,45 @@ bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm) {
         return false;
     }
 
-    // Compute a safe hover angle for J1 (tilted upward/back so the gripper clears the object)
-    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
-                                    joints_[0].minAngle, joints_[0].maxAngle);
+    // Compute safe transit angles so J2 NEVER swings backward into the rear LiDAR tower
+    // and NEVER grazes the front camera mount during unfold or retract.
+    const float j1Hover       = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
+                                          joints_[0].minAngle, joints_[0].maxAngle);
+    const float j1SafeLift    = (j1Hover > SAFE_TRANSIT_J1) ? SAFE_TRANSIT_J1 : j1Hover;
+    const bool  needs2StageJ2 = (sol.j2Deg < SAFE_TRANSIT_J2 - 2.0f);
+    const float j1ForwardClear = (sol.j1Deg < CLEAR_LIDAR_J1) ? sol.j1Deg : CLEAR_LIDAR_J1;
 
     resetMotionQueue();
     // 1. Open gripper before approaching
     enqueueMove(3, GRIP_OPEN, false);
-    // 2. Unfold sequentially to safe hover above target (J1 -> J2 -> J3)
-    enqueueMove(0, j1Hover, false);
-    enqueueMove(1, sol.j2Deg, false);
+    // 2. Lift J1 to SAFE_TRANSIT_J1 (65 deg) to clear front camera mount
+    enqueueMove(0, SAFE_TRANSIT_J1, false);
+    if (needs2StageJ2) {
+        // Stage 2a: Open J2 to SAFE_TRANSIT_J2 (85 deg, pointing forward-up, well clear of rear LiDAR!)
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+        // Stage 2b: Lean J1 forward to 95 deg away from LiDAR before opening J2 further
+        enqueueMove(0, j1ForwardClear, false);
+        enqueueMove(1, sol.j2Deg, false);
+    } else {
+        enqueueMove(1, sol.j2Deg, false);
+    }
     enqueueMove(2, sol.j3Deg, false);
-    // 3. Lower base smoothly onto the object
+    // 3. Lower J1 smoothly onto the object in one continuous S-curve
     enqueueMove(0, sol.j1Deg, false);
     // 4. Grasp object (J4 stays energized at GRIP_CLOSE to hold torque!)
     enqueueMove(3, GRIP_CLOSE, false);
-    // 5. Lift object cleanly off the floor
-    enqueueMove(0, j1Hover, false);
-    // 6. Fold top-down (J3 -> J2 -> J1) to carry/rest pose WITHOUT releasing J4
-    enqueueMove(2, config_.carryJ3Deg, false);
+    // 5. Retract safely: keep J1 forward of LiDAR until J2 folds back to >= 85 deg!
+    if (needs2StageJ2) {
+        const float j1LiftClear = (j1Hover > CLEAR_LIDAR_J1) ? CLEAR_LIDAR_J1 : j1Hover;
+        enqueueMove(0, j1LiftClear, false);
+        enqueueMove(2, config_.carryJ3Deg, false);
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+        enqueueMove(0, SAFE_TRANSIT_J1, false);
+    } else {
+        enqueueMove(0, j1SafeLift, false);
+        enqueueMove(2, config_.carryJ3Deg, false);
+    }
+    // 6. Finish folding to horizontal carry/rest pose WITHOUT releasing J4
     enqueueMove(1, config_.carryJ2Deg, false);
     enqueueMove(0, config_.carryJ1Deg, false);
 
@@ -514,22 +536,39 @@ bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm) {
         return false;
     }
 
-    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
-                                    joints_[0].minAngle, joints_[0].maxAngle);
+    const float j1Hover        = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
+                                           joints_[0].minAngle, joints_[0].maxAngle);
+    const float j1SafeLift     = (j1Hover > SAFE_TRANSIT_J1) ? SAFE_TRANSIT_J1 : j1Hover;
+    const bool  needs2StageJ2  = (sol.j2Deg < SAFE_TRANSIT_J2 - 2.0f);
+    const float j1ForwardClear = (sol.j1Deg < CLEAR_LIDAR_J1) ? sol.j1Deg : CLEAR_LIDAR_J1;
 
     resetMotionQueue();
-    // 1. Unfold sequentially to safe hover above drop spot while holding object
-    enqueueMove(0, j1Hover, false);
-    enqueueMove(1, sol.j2Deg, false);
+    // 1. Lift J1 to SAFE_TRANSIT_J1 (65 deg), then 2-stage unfold J2 so it never hits rear LiDAR
+    enqueueMove(0, SAFE_TRANSIT_J1, false);
+    if (needs2StageJ2) {
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+        enqueueMove(0, j1ForwardClear, false);
+        enqueueMove(1, sol.j2Deg, false);
+    } else {
+        enqueueMove(1, sol.j2Deg, false);
+    }
     enqueueMove(2, sol.j3Deg, false);
-    // 2. Lower object gently to drop spot
+    // 2. Lower J1 smoothly to drop spot in one continuous S-curve
     enqueueMove(0, sol.j1Deg, false);
     // 3. Open gripper to release object (J4 auto-releases PWM after settling)
     enqueueMove(3, GRIP_OPEN, false);
-    // 4. Lift open gripper clear of the placed object
-    enqueueMove(0, j1Hover, false);
-    // 5. Fold top-down (J3 -> J2 -> J1) to PARK pose (all joints auto-release)
-    enqueueMove(2, PARK_J3, false);
+    // 4. Retract safely clear of rear LiDAR & front camera
+    if (needs2StageJ2) {
+        const float j1LiftClear = (j1Hover > CLEAR_LIDAR_J1) ? CLEAR_LIDAR_J1 : j1Hover;
+        enqueueMove(0, j1LiftClear, false);
+        enqueueMove(2, PARK_J3, false);
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+        enqueueMove(0, SAFE_TRANSIT_J1, false);
+    } else {
+        enqueueMove(0, j1SafeLift, false);
+        enqueueMove(2, PARK_J3, false);
+    }
+    // 5. Finish folding to horizontal PARK pose (all joints auto-release)
     enqueueMove(1, PARK_J2, false);
     enqueueMove(0, PARK_J1, false);
 
@@ -542,9 +581,16 @@ bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm) {
 
 void ServoArm::cmdReady() {
     resetMotionQueue();
-    // Unfold bottom-up (J1 -> J2 -> J3) to keep center of mass stable
-    enqueueMove(0, READY_J1, false);
-    enqueueMove(1, READY_J2, false);
+    // 2-stage unfold via J1=65 -> J2=85 -> J1=90 -> J2=65 -> J3=115 (clears both camera & rear LiDAR!)
+    if (joints_[0].currAngle < SAFE_TRANSIT_J1 - 2.0f || joints_[1].currAngle > 120.0f) {
+        enqueueMove(0, SAFE_TRANSIT_J1, false);
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+        enqueueMove(0, READY_J1, false);
+        enqueueMove(1, READY_J2, false);
+    } else {
+        enqueueMove(0, READY_J1, false);
+        enqueueMove(1, READY_J2, false);
+    }
     enqueueMove(2, READY_J3, false);
 
     postTaskState_ = ArmState::DEPLOYED;
@@ -555,9 +601,15 @@ void ServoArm::cmdReady() {
 
 void ServoArm::cmdPark() {
     resetMotionQueue();
-    // Fold top-down (J4 -> J3 -> J2 -> J1) and auto-release each joint at rest
+    // Open gripper & orient wrist first, fold J2 to >= 85 before tilting J1 back to 65 (clears LiDAR & camera!)
     enqueueMove(3, PARK_J4, false);
     enqueueMove(2, PARK_J3, false);
+    if (joints_[1].currAngle < SAFE_TRANSIT_J2 - 2.0f) {
+        enqueueMove(1, SAFE_TRANSIT_J2, false);
+    }
+    if (joints_[0].currAngle > SAFE_TRANSIT_J1 + 2.0f) {
+        enqueueMove(0, SAFE_TRANSIT_J1, false);
+    }
     enqueueMove(1, PARK_J2, false);
     enqueueMove(0, PARK_J1, false);
 

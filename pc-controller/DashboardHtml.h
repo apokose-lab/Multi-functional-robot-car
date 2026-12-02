@@ -71,7 +71,7 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
       <button id="btnReal" onclick="setSource('real')">Real ESP32</button>
     </div>
     <div id="realIpRow" class="row" style="display:none; margin-top:4px;">
-      <input type="text" id="espIp" placeholder="Auto-discover (e.g. 192.168.137.58)">
+      <input type="text" id="espIp" placeholder="Auto-discover (static 192.168.137.50)">
       <button onclick="setSource('real')">Connect</button>
     </div>
     <div class="stat-line"><span>Link / Latency:</span><b id="pingTxt">Internal 60 Hz</b></div>
@@ -194,8 +194,8 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
       <input type="checkbox" id="chkAutoArm" checked onchange="pushTuning()">
       Auto-simulate arm (OFF automatically in Real Robot mode)
     </label>
-    <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">18.5 cm</b></div>
-    <input type="range" id="pickDistRange" min="12.0" max="21.0" step="0.5" value="18.5" oninput="pushTuning()">
+    <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">12.5 cm</b></div>
+    <input type="range" id="pickDistRange" min="8.0" max="21.0" step="0.5" value="12.5" oninput="pushTuning()">
     <div class="stat-line"><span>Camera Max Range:</span><b id="camDistVal">1150 mm</b></div>
     <input type="range" id="camDistRange" min="500" max="2200" step="50" value="1150" oninput="pushTuning()">
 
@@ -591,7 +591,7 @@ function drawScene() {
 
   // 3b. Draw Live Front / Left / Right HC-SR04 Ultrasonic Cones
   if (document.getElementById('chkUsCones').checked && state.pose && state.esp && state.esp.us) {
-    drawUltrasonicCone(state.pose, 125,    0,  0,             state.esp.us[0], 220);
+    drawUltrasonicCone(state.pose, 125,    0,  0,             state.esp.us[0], 290);
     drawUltrasonicCone(state.pose,   0,  100,  Math.PI * 0.5, state.esp.us[1], 190);
     drawUltrasonicCone(state.pose,   0, -100, -Math.PI * 0.5, state.esp.us[2], 190);
   }
@@ -636,7 +636,7 @@ function drawScene() {
     }
   }
 
-  // 7. Draw Mecanum Robot Chassis (250mm x 200mm)
+  // 7. Draw Mecanum Robot Chassis (250mm x 200mm) + 150mm Protruding Horizontal Arm
   if (state.pose) {
     const [rx, ry] = worldToScreen(state.pose.x, state.pose.y);
     ctx.save();
@@ -644,18 +644,28 @@ function drawScene() {
     ctx.rotate(-state.pose.yaw);
     const lenPx = 250 * camZoom;
     const widPx = 200 * camZoom;
+    const armLenPx = 150 * camZoom;
+    const armWidPx = 90 * camZoom;
+
     ctx.fillStyle = '#1f6feb';
     ctx.strokeStyle = '#79c0ff';
     ctx.lineWidth = 2;
     ctx.fillRect(-lenPx * 0.5, -widPx * 0.5, lenPx, widPx);
     ctx.strokeRect(-lenPx * 0.5, -widPx * 0.5, lenPx, widPx);
 
+    // Parked horizontal gripper overhang (+150 mm ahead of front chassis edge)
+    ctx.fillStyle = 'rgba(210, 153, 34, 0.35)';
+    ctx.strokeStyle = '#e3b341';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(lenPx * 0.5, -armWidPx * 0.5, armLenPx, armWidPx);
+    ctx.strokeRect(lenPx * 0.5, -armWidPx * 0.5, armLenPx, armWidPx);
+
     // Heading arrow
     ctx.strokeStyle = '#ffea7f';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(lenPx * 0.72, 0);
+    ctx.lineTo(lenPx * 0.5 + armLenPx, 0);
     ctx.stroke();
     ctx.restore();
   }

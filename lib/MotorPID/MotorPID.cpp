@@ -8,8 +8,9 @@ namespace {
         {8, 9}    // M4: Rear-Right
     };
 
-    const uint8_t ENC_A[MotorPID::NUM_MOTORS] = {4, 6, 18, 26};
-    const uint8_t ENC_B[MotorPID::NUM_MOTORS] = {5, 7, 19, 27};
+    // M1 encoder is wired to Maker Port GP28/GP29 so GP4 (Servo 5) stays free for J4 Gripper
+    const uint8_t ENC_A[MotorPID::NUM_MOTORS] = {28, 6, 18, 26};
+    const uint8_t ENC_B[MotorPID::NUM_MOTORS] = {29, 7, 19, 27};
 
     const int8_t MOTOR_DIR[MotorPID::NUM_MOTORS] = {1, 1, 1, 1};
 

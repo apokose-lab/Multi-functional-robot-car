@@ -43,7 +43,8 @@ AsyncUltrasonicArray ultrasonics(
 // =============================================================================
 // 2. RPLIDAR C1 NON-BLOCKING DRIVER & SECTOR ACCUMULATOR
 // =============================================================================
-constexpr LidarChassisGeometry DEFAULT_CHASSIS{250.0f, 200.0f, 30.0f, 0.0f, 0.0f, 0.0f};
+// 250x200 mm chassis + 150 mm horizontal front arm overhang (width ~130 mm) when parked
+constexpr LidarChassisGeometry DEFAULT_CHASSIS{250.0f, 200.0f, 30.0f, 0.0f, 0.0f, 0.0f, 150.0f, 65.0f};
 
 enum class LidarPhase : uint8_t { Boot, StopDelay, Health, MotorDelay, Scan, Fault };
 
@@ -383,26 +384,31 @@ static void updateArmHook(unsigned long now)
 static DirectionalClearances buildClearances(unsigned long now)
 {
     DirectionalClearances c{};
+    c.frontArmOverhangMm = DEFAULT_CHASSIS.frontArmOverhangMm;
     const bool lidarFresh = (lidarLastScanMs != 0) && (now - lidarLastScanMs <= 650);
 
     if (lidarFresh)
     {
-        c.frontMm = latestLidarSectors.frontMm;
-        c.backMm  = latestLidarSectors.backMm;
-        c.leftMm  = latestLidarSectors.leftMm;
-        c.rightMm = latestLidarSectors.rightMm;
-        c.spinMm  = latestLidarSectors.spinMm;
+        c.frontMm   = latestLidarSectors.frontMm;
+        c.backMm    = latestLidarSectors.backMm;
+        c.leftMm    = latestLidarSectors.leftMm;
+        c.rightMm   = latestLidarSectors.rightMm;
+        c.spinMm    = latestLidarSectors.spinMm;
+        c.armSpinMm = latestLidarSectors.armSpinMm;
     }
 
     // Fuse 3 non-blocking ultrasonic sensors continuously (OPEN_SPACE_MM = 2000 mm)
     const float usF = ultrasonics.clearanceMm(0);
     const float usL = ultrasonics.clearanceMm(1);
     const float usR = ultrasonics.clearanceMm(2);
-    c.frontMm = std::min(c.frontMm, usF);
-    c.leftMm  = std::min(c.leftMm, usL);
-    c.rightMm = std::min(c.rightMm, usR);
-    c.spinMm  = std::min(c.spinMm, sonarSpinGap(
+    c.frontMm   = std::min(c.frontMm, usF);
+    c.leftMm    = std::min(c.leftMm, usL);
+    c.rightMm   = std::min(c.rightMm, usR);
+    c.spinMm    = std::min(c.spinMm, sonarSpinGap(
         usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
+    c.armSpinMm = std::min(c.armSpinMm, sonarArmSpinGap(
+        usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm,
+        DEFAULT_CHASSIS.frontArmOverhangMm, DEFAULT_CHASSIS.armHalfWidthMm));
     return c;
 }
 
@@ -574,13 +580,16 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
     if (bs)
     {
         omega = 0;
-        // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning!
+        // Anti-Deadlock Active Corner Escape: nudge away from close contact (accounting for +15 cm front arm)
+        // so the robot creates enough swept turning clearance to spin cleanly!
         if (vx == 0 && vy == 0)
         {
-            if (c.frontMm <= 60.0f && c.backMm > 220.0f)       vx = -65;
-            else if (c.backMm <= 60.0f && c.frontMm > 220.0f)  vx =  65;
-            else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)  vy = -68;
-            else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)  vy =  68;
+            const float frontEscMm = closeApproach ? 60.0f : (c.frontArmOverhangMm + 45.0f);
+            const float sideEscMm  = closeApproach ? 85.0f : (c.frontArmOverhangMm + 60.0f);
+            if (c.frontMm <= frontEscMm && c.backMm > 220.0f)             vx = -65;
+            else if (c.backMm <= 60.0f && c.frontMm > frontEscMm + 80.0f) vx =  65;
+            else if (c.leftMm <= sideEscMm && c.rightMm > 220.0f)         vy = -68;
+            else if (c.rightMm <= sideEscMm && c.leftMm > 220.0f)         vy =  68;
         }
     }
     wheels.brakeBlockedAxes(bx && vx == 0, by && vy == 0, bs);
@@ -767,7 +776,10 @@ void loop()
         tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm),  0L, 9999L));
         tel.lidarSectorMm[2] = static_cast<uint16_t>(constrain(std::lround(clearances.leftMm),  0L, 9999L));
         tel.lidarSectorMm[3] = static_cast<uint16_t>(constrain(std::lround(clearances.rightMm), 0L, 9999L));
-        tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm),  0L, 9999L));
+        const float effectiveSpinTelemetry = (clearances.frontArmOverhangMm > 0.0f)
+            ? std::min(clearances.spinMm, clearances.armSpinMm)
+            : clearances.spinMm;
+        tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(effectiveSpinTelemetry), 0L, 9999L));
         tel.lidarHz10 = lidarHz10;
         tel.armStatus = armStatus;
         netLink.sendTelemetry(tel);

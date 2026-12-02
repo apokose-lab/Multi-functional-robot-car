@@ -147,10 +147,12 @@ private:
 // =============================================================================
 struct MotionTuning
 {
-    int cruiseSpeedPwm = 100;      // Smooth battery-safe cruising PWM (adjustable 60..185)
-    int approachSpeedPwm = 72;     // Precision docking speed near paper / base
-    int maxTurnPwm = 95;           // Smooth rotational PWM (adjustable 65..165)
-    float safetyRadiusMm = 215.0f; // Center-to-obstacle hard minimum clearance (with soft 500mm margin)
+    int cruiseSpeedPwm = 100;          // Smooth battery-safe cruising PWM (adjustable 60..185)
+    int approachSpeedPwm = 72;         // Precision docking speed near paper / base
+    int maxTurnPwm = 95;               // Smooth rotational PWM (adjustable 65..165)
+    float frontArmOverhangMm = 150.0f; // Parked horizontal gripper protrusion ahead of front chassis (mm)
+    float armHalfWidthMm = 65.0f;      // Half-width of protruding front gripper assembly (mm)
+    float safetyRadiusMm = 265.0f;     // Center-to-obstacle hard clearance (sized for +15 cm front arm)
     float arrivalPosTolMm = 45.0f;
     float arrivalYawTolDeg = 6.0f;
 };

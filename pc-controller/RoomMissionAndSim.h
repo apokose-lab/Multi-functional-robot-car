@@ -53,7 +53,7 @@ struct ArmTaskInfo
     double targetForwardMm = 230.0;
     double targetLeftMm = 0.0;
     // Exact distance from front ultrasonic sensor face (cm) for ServoArm::cmdPick/cmdDrop
-    double targetDistFromUsCm = 18.5;
+    double targetDistFromUsCm = 12.5;
 };
 
 struct LiveCameraPaper
@@ -144,7 +144,7 @@ public:
 
     void setVisualPickDistCm(double cm)
     {
-        visualPickDistCm_ = std::clamp(cm, 12.0, 21.0);
+        visualPickDistCm_ = std::clamp(cm, 8.0, 21.0);
         // Keep SLAM stand-off synced (robot center to front US sensor is ~12.5 cm)
         armStandOffMm_ = std::clamp((visualPickDistCm_ + 12.5) * 10.0, 150.0, 400.0);
     }
@@ -180,14 +180,14 @@ private:
     MissionStage stage_ = MissionStage::IDLE;
     Vec2 homeBase_{0.0, 0.0};
     CameraFovConfig camCfg_{};
-    double armStandOffMm_ = 230.0;   // Distance from robot center to paper grab point
-    double visualPickDistCm_ = 18.5; // Target visual-servo pickup distance from front US sensor (cm)
+    double armStandOffMm_ = 250.0;   // Distance from robot center to paper grab point
+    double visualPickDistCm_ = 12.5; // Target visual-servo pickup distance from front US sensor (cm; mid-IK sweet spot!)
     double baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
     bool autoSimArm_ = true;          // Default ON for effortless solo testing; uncheck when real arm connected!
     bool standaloneVisualPick_ = false;
     bool visualYawAligned_ = false;
     double visualSettleStartSec_ = -1.0;
-    double visualFilteredXCm_ = 18.5;
+    double visualFilteredXCm_ = 12.5;
     double visualFilteredYCm_ = 0.0;
     LiveCameraPaper liveCam_{};
     std::string visualPickStatus_ = "Idle";

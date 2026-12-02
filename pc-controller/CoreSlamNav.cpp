@@ -899,11 +899,11 @@ std::vector<Vec2> HolonomicNavigator::findSmoothPath(
                 continue;
             }
 
-            // Soft proximity cost keeps trajectories centered 38-48cm away from walls & glass
+            // Soft proximity cost keeps trajectories centered well clear of walls & glass (with +15 cm arm)
             int proximityPenalty = 0;
-            if (vClear < 500.0f)
+            if (vClear < 560.0f)
             {
-                proximityPenalty = static_cast<int>((500.0f - vClear) * 0.20f);
+                proximityPenalty = static_cast<int>((560.0f - vClear) * 0.22f);
             }
             const int unknownPenalty = (st == '?') ? 16 : 0;
             const int tentativeG = cur.g + d[2] + proximityPenalty + unknownPenalty;
@@ -957,19 +957,23 @@ std::vector<Vec2> HolonomicNavigator::findSmoothPath(
     return worldPath;
 }
 
-// Test the footprint swept by a straight Mecanum translation with constant yaw.
-static bool translationFits(const FastSlam2D& slam, Pose2D pose, Vec2 end, bool requireObserved = true)
+// Test a single body-frame box [xMin..xMax] x [-halfWidth..+halfWidth] swept by straight Mecanum translation.
+static bool boxTranslationFits(
+    const FastSlam2D& slam, Pose2D pose, Vec2 end,
+    double xMin, double xMax, double halfWidth, bool requireObserved)
 {
-    constexpr double halfLength = 125.0 + 15.0;
-    constexpr double halfWidth = 100.0 + 15.0;
+    const double halfLength = 0.5 * (xMax - xMin);
+    const double xCenterOffset = 0.5 * (xMax + xMin);
     constexpr double cell = FastSlam2D::CELL_MM / 2.0;
     const Vec2 f{std::cos(pose.yaw), std::sin(pose.yaw)}, l{-f.y, f.x};
-    const Vec2 delta{(end.x - pose.x) * 0.5, (end.y - pose.y) * 0.5};
-    const Vec2 mid{pose.x + delta.x, pose.y + delta.y};
+    const Vec2 p0{pose.x + f.x * xCenterOffset, pose.y + f.y * xCenterOffset};
+    const Vec2 p1{end.x + f.x * xCenterOffset, end.y + f.y * xCenterOffset};
+    const Vec2 delta{(p1.x - p0.x) * 0.5, (p1.y - p0.y) * 0.5};
+    const Vec2 mid{p0.x + delta.x, p0.y + delta.y};
     const double ex = halfLength * std::abs(f.x) + halfWidth * std::abs(l.x);
     const double ey = halfLength * std::abs(f.y) + halfWidth * std::abs(l.y);
-    const auto lo = slam.worldToCell({std::min(pose.x, end.x) - ex, std::max(pose.y, end.y) + ey});
-    const auto hi = slam.worldToCell({std::max(pose.x, end.x) + ex, std::min(pose.y, end.y) - ey});
+    const auto lo = slam.worldToCell({std::min(p0.x, p1.x) - ex, std::max(p0.y, p1.y) + ey});
+    const auto hi = slam.worldToCell({std::max(p0.x, p1.x) + ex, std::min(p0.y, p1.y) - ey});
     if (!slam.inBounds(lo) || !slam.inBounds(hi)) return false;
 
     // Separating axes of the two rectangles and of the translation segment.
@@ -996,6 +1000,55 @@ static bool translationFits(const FastSlam2D& slam, Pose2D pose, Vec2 end, bool 
             }
             if (!separate) return false;
         }
+    return true;
+}
+
+// Test the asymmetric T-shaped footprint (250x200 chassis + protruding front arm) swept by straight translation.
+static bool translationFits(
+    const FastSlam2D& slam, Pose2D pose, Vec2 end,
+    bool requireObserved = true,
+    double frontArmOverhangMm = 150.0,
+    double armHalfWidthMm = 65.0)
+{
+    if (!boxTranslationFits(slam, pose, end, -140.0, 140.0, 115.0, requireObserved))
+    {
+        return false;
+    }
+    if (frontArmOverhangMm > 5.0)
+    {
+        if (!boxTranslationFits(slam, pose, end, 125.0, 125.0 + frontArmOverhangMm + 15.0,
+                                armHalfWidthMm + 15.0, requireObserved))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Check whether rotating in place from pose.yaw by deltaYaw would swing the protruding front arm into an obstacle.
+static bool armTurnArcClear(
+    const FastSlam2D& slam, Pose2D pose, double deltaYaw,
+    double frontArmOverhangMm, double armHalfWidthMm)
+{
+    if (frontArmOverhangMm <= 5.0) return true;
+    const double armTipDist = 125.0 + frontArmOverhangMm;
+    const double armMidDist = 125.0 + 0.5 * frontArmOverhangMm;
+    const float reqClearMm = static_cast<float>(armHalfWidthMm + 25.0);
+    const int steps = std::max(3, static_cast<int>(std::ceil(std::abs(deltaYaw) / (15.0 * PI / 180.0))));
+    for (int i = 1; i <= steps; ++i)
+    {
+        const double ang = pose.yaw + deltaYaw * (static_cast<double>(i) / steps);
+        const double ca = std::cos(ang), sa = std::sin(ang);
+        for (const double dist : {armMidDist, armTipDist})
+        {
+            const GridCell cell = slam.worldToCell({pose.x + ca * dist, pose.y + sa * dist});
+            if (!FastSlam2D::inBounds(cell)) return false;
+            if (slam.cellState(cell) == '#' || slam.obstacleClearanceMm(cell) < reqClearMm)
+            {
+                return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -1037,6 +1090,9 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
         return out;
     }
 
+    const double armOverhang = closeApproach ? 0.0 : static_cast<double>(tuning.frontArmOverhangMm);
+    const double armHalfW    = static_cast<double>(tuning.armHalfWidthMm);
+
     const float effRadius = closeApproach ? 135.0f : tuning.safetyRadiusMm;
     out.worldPath = findSmoothPath(slam, {currentPose.x, currentPose.y}, goalPos, effRadius, allowUnknownCells);
     const double c = std::cos(currentPose.yaw), s = std::sin(currentPose.yaw);
@@ -1044,9 +1100,9 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
     const double forwardGoal = c * gx + s * gy, leftGoal = -s * gx + c * gy;
     if (out.worldPath.size() < 2)
     {
-        // A straight chassis can fit a parallel aisle that cannot fit a turning circle.
+        // A straight chassis (+ horizontal front arm) can fit a parallel aisle that cannot fit a turning circle.
         if (distToGoal > 1200 || forwardGoal <= 0 || std::abs(leftGoal) > 0.35 * forwardGoal ||
-            !translationFits(slam, currentPose, goalPos)) return out;
+            !translationFits(slam, currentPose, goalPos, true, armOverhang, armHalfW)) return out;
         out.worldPath = {{currentPose.x, currentPose.y}, goalPos};
         out.hasPath = true;
         out.cmd = {int(std::lround(tuning.approachSpeedPwm * forwardGoal / distToGoal)),
@@ -1097,14 +1153,15 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
     const bool turnBlockedBySonar = slam.sonarBlocksTurn(currentPose);
 
     // 1. Rotate toward the planned path FIRST whenever misaligned (> 22 deg) and free to spin!
-    //    Prevents pointless left-right strafing when the nose happens to face an obstacle.
+    //    If the +15 cm protruding front arm would swing into a nearby wall along this turn arc,
+    //    use holonomic Mecanum translation along the clearance gradient to pull clear FIRST, then rotate.
     if (distToGoal > 240.0 && std::abs(yawErr) > (22.0 * PI / 180.0) && !turnBlockedBySonar)
     {
         const int spin = (yawErr > 0.0) ? tuning.maxTurnPwm : -tuning.maxTurnPwm;
-        if (curClear < 185.0f)
+        const bool armArcFree = armTurnArcClear(slam, currentPose, yawErr, armOverhang, armHalfW);
+        if (!armArcFree || curClear < 185.0f)
         {
-            // Close to a wall/corner: blend a gentle clearance-increasing push while turning
-            double gx = 0.0, gy = 0.0;
+            double gradX = 0.0, gradY = 0.0;
             for (int r = -1; r <= 1; ++r)
             {
                 for (int col = -1; col <= 1; ++col)
@@ -1112,18 +1169,21 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
                     if (r == 0 && col == 0) continue;
                     const GridCell nb{curCell.col + col, curCell.row + r};
                     const float nClear = slam.obstacleClearanceMm(nb);
-                    gx += static_cast<double>(col) * nClear;
-                    gy += static_cast<double>(-r) * nClear;
+                    gradX += static_cast<double>(col) * nClear;
+                    gradY += static_cast<double>(-r) * nClear;
                 }
             }
-            const double gn = std::hypot(gx, gy);
+            const double gn = std::hypot(gradX, gradY);
             if (gn > 1e-3)
             {
-                const double eFwd  =  c * (gx / gn) + s * (gy / gn);
-                const double eLeft = -s * (gx / gn) + c * (gy / gn);
-                const int escVx = static_cast<int>(std::lround(60.0 * eFwd));
-                const int escVy = static_cast<int>(std::lround(60.0 * eLeft));
-                out.cmd = {escVx, escVy, spin, closeApproach};
+                const double eFwd  =  c * (gradX / gn) + s * (gradY / gn);
+                const double eLeft = -s * (gradX / gn) + c * (gradY / gn);
+                // When arm arc is blocked, pull back/strafe into open space WITHOUT spinning arm into the wall!
+                const double pushSpd = armArcFree ? 60.0 : static_cast<double>(tuning.approachSpeedPwm);
+                const int escVx = static_cast<int>(std::lround(pushSpd * eFwd));
+                const int escVy = static_cast<int>(std::lround(pushSpd * eLeft));
+                const int escOmega = armArcFree ? spin : 0;
+                out.cmd = {escVx, escVy, escOmega, closeApproach};
                 return out;
             }
         }
@@ -1132,10 +1192,11 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
     }
 
     // 2. Close-panel edge clearance: only used when heading is already aligned (<= 22 deg) or
-    //    when close side glass blocks in-place rotation, and forward translation clips an edge.
+    //    when close side glass blocks in-place rotation, and forward translation (with +15 cm arm) clips an edge.
     const double frontTravel = closeApproach ? 105.0 : 190.0;
-    if (forwardGoal > frontTravel && bodyFwd > 0 && curClear < 380.0f &&
-        !translationFits(slam, currentPose, {currentPose.x + c * frontTravel, currentPose.y + s * frontTravel}, false))
+    if (forwardGoal > frontTravel && bodyFwd > 0 && curClear < 460.0f &&
+        !translationFits(slam, currentPose, {currentPose.x + c * frontTravel, currentPose.y + s * frontTravel},
+                         false, armOverhang, armHalfW))
     {
         const double preferred = (std::abs(bodyLeft) > 2.0 ? bodyLeft : leftGoal) >= 0.0 ? 1.0 : -1.0;
         const int steerOmega = turnBlockedBySonar
@@ -1147,8 +1208,9 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(
             {
                 const Vec2 side{currentPose.x - s * sign * offset, currentPose.y + c * sign * offset};
                 const Pose2D shifted{side.x, side.y, currentPose.yaw};
-                if (!translationFits(slam, currentPose, side) ||
-                    !translationFits(slam, shifted, {side.x + c * frontTravel, side.y + s * frontTravel})) continue;
+                if (!translationFits(slam, currentPose, side, true, armOverhang, armHalfW) ||
+                    !translationFits(slam, shifted, {side.x + c * frontTravel, side.y + s * frontTravel},
+                                     true, armOverhang, armHalfW)) continue;
                 out.cmd = {0, static_cast<int>(sign) * tuning.approachSpeedPwm, steerOmega, closeApproach};
                 return out;
             }

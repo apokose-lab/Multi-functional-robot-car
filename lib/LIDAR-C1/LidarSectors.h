@@ -13,18 +13,21 @@ struct LidarSectors
     float backMm = OPEN_MM;
     float leftMm = OPEN_MM;
     float rightMm = OPEN_MM;
-    float spinMm = OPEN_MM; // Clearance outside the spinning corner circle of the chassis
+    float spinMm = OPEN_MM;    // Clearance outside the spinning corner circle of the chassis
+    float armSpinMm = OPEN_MM; // Clearance outside the swept circle including protruding front arm
     unsigned int validPoints = 0;
 };
 
 struct LidarChassisGeometry
 {
-    float lengthMm;        // Front-to-back chassis length (e.g. 250 mm)
-    float widthMm;         // Left-to-right chassis width (e.g. 200 mm)
-    float marginMm;        // Lateral safety margin added to corridor width (e.g. 25 mm)
-    float lidarForwardMm;  // LiDAR offset forward from chassis center (mm)
-    float lidarLeftMm;     // LiDAR offset left from chassis center (mm)
-    float forwardAngleDeg; // Raw C1 angle (deg) pointing toward robot +X (front)
+    float lengthMm;                 // Front-to-back chassis length (e.g. 250 mm)
+    float widthMm;                  // Left-to-right chassis width (e.g. 200 mm)
+    float marginMm;                 // Lateral safety margin added to corridor width (e.g. 25 mm)
+    float lidarForwardMm;           // LiDAR offset forward from chassis center (mm)
+    float lidarLeftMm;              // LiDAR offset left from chassis center (mm)
+    float forwardAngleDeg;          // Raw C1 angle (deg) pointing toward robot +X (front)
+    float frontArmOverhangMm = 0.0f; // Forward arm/gripper protrusion beyond front chassis edge (e.g. 150 mm)
+    float armHalfWidthMm     = 65.0f; // Half-width of protruding arm/gripper assembly (mm)
 };
 
 class LidarSectorAccumulator
