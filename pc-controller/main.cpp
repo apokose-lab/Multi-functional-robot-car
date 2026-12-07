@@ -192,7 +192,7 @@ int runHeadlessSelfTest()
 int main(int argc, char** argv)
 {
     bool openBrowser = true;
-    uint16_t httpPort = 8080;
+    uint16_t httpPort = 8090;
 
     for (int i = 1; i < argc; ++i)
     {

@@ -8,7 +8,7 @@
 
 The **Multi-Functional Autonomous Mecanum Robot** uses a **distributed 4-node computing architecture** that decouples deterministic hard-real-time control from high-compute perception and planning:
 
-1. **Offboard Windows PC — Mission Control (`pc-controller/`, C++17, 40 Hz):** Runs 2D FastSLAM, ultrasonic/LiDAR sensor fusion, Any-Angle Theta\* path planning, holonomic Pure-Pursuit control, Boustrophedon + Frontier room coverage, 4-phase visual-servo alignment, embedded web dashboard (`http://127.0.0.1:8080`), and REST API.
+1. **Offboard Windows PC — Mission Control (`pc-controller/`, C++17, 40 Hz):** Runs 2D FastSLAM, ultrasonic/LiDAR sensor fusion, Any-Angle Theta\* path planning, holonomic Pure-Pursuit control, Boustrophedon + Frontier room coverage, 4-phase visual-servo alignment, embedded web dashboard (`http://127.0.0.1:8090`), and REST API.
 2. **Offboard Windows PC — AI Vision (`python_vision/yolo_camera.py`, Python/PyTorch):** Consumes the live MJPEG stream from the AI Camera, runs custom-trained **YOLO11n** inference (`best.pt`) to detect `crumpledPaper`, maps bounding-box ground contact pixels `(u, v)` to metric robot coordinates `(x_cm, y_cm)` via a 2-stage distortion-aware calibrator, and POSTs targets to Mission Control.
 3. **Onboard ESP32-S3 Brain (`src/ESP32_Brain/`, DFRobot FireBeetle 2 ESP32-S3, 50 Hz):** Acquires 360° RPLIDAR C1 scans (`460800` baud) and 3× interrupt-driven HC-SR04 ultrasonics, runs onboard directional obstacle safety + proximity slowdown + anti-brownout Mecanum velocity ramping (`SmartWheelController`), bridges binary UDP v2 (`port 8888`) to the PC, and commands the motor/arm slave over UART1 (`115200` baud).
 4. **Onboard Cytron Motion 2350 Pro (`src/Motion2350_Driver/`, Raspberry Pi RP2350, 50 Hz):** Dedicated real-time actuation slave executing 4-channel 20 kHz H-bridge motor PWM + 680 PPR quadrature encoder PID+FF (`MotorPID`), 5-servo 4-DOF robotic arm 2D Inverse Kinematics + Quintic S-curve motion (`ServoArm`), hard arm-wheel safety interlocking, and a 350 ms UART watchdog.
@@ -17,10 +17,10 @@ The **Multi-Functional Autonomous Mecanum Robot** uses a **distributed 4-node co
 ```mermaid
 flowchart TB
     subgraph PC["Offboard Windows PC (192.168.137.1)"]
-        UI["Web Dashboard (Browser)<br/>http://127.0.0.1:8080"]
+        UI["Web Dashboard (Browser)<br/>http://127.0.0.1:8090"]
         MC["PC Mission Control (C++17, 40 Hz)<br/>FastSLAM2D · Theta* · HolonomicNav · RoomMission"]
         VIS["Python AI Vision (3-Thread)<br/>YOLO11n + Homography/Poly2 Calibrator"]
-        UI <-->|"HTTP / JSON :8080"| MC
+        UI <-->|"HTTP / JSON :8090"| MC
         VIS -->|"POST /api/vision/paper"| MC
     end
 
@@ -166,7 +166,7 @@ All binary protocols use `#pragma pack(push, 1)` (zero struct padding) and an **
 
 > **Why ≤ 220 points/chunk (900 B)?** Keeping each UDP datagram well below the 1500-byte Ethernet/Wi-Fi MTU prevents IP fragmentation, and a `250 µs` inter-chunk delay prevents Wi-Fi TX queue drops while `O(1)` double buffering prevents `460800`-baud LiDAR UART FIFO overflows.
 
-### 4.3 PC Mission Control HTTP REST API (`http://127.0.0.1:8080`)
+### 4.3 PC Mission Control HTTP REST API (`http://127.0.0.1:8090`)
 
 | Endpoint | Method | Purpose |
 | :--- | :---: | :--- |

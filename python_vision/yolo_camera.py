@@ -13,7 +13,7 @@ import torch
 from ultralytics import YOLO
 
 DEFAULT_CAMERA_URL = "http://192.168.137.51/stream"
-DEFAULT_MISSION_URL = "http://127.0.0.1:8080/api/vision/paper"
+DEFAULT_MISSION_URL = "http://127.0.0.1:8090/api/vision/paper"
 MODEL_PATH = Path(__file__).resolve().parent / "best.pt"
 CALIB_FILE_PATH = Path(__file__).resolve().parent / "camera_calibration.json"
 DEFAULT_IMG_SIZE = 640
