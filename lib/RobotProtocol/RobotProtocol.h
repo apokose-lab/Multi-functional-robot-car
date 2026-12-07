@@ -7,13 +7,18 @@
  *        and the Cytron Motion 2350 Pro (RP2350) Motor & Robotic Arm Driver board.
  *
  * Packet architecture:
- *   - ControlPacket (13 bytes, 0xAA 0x55):        ESP32-S3 Brain  --->  Motion 2350 Pro (50Hz motor stream)
- *   - ArmCommandPacket (13 bytes, 0xCC 0x77):     ESP32-S3 Brain  --->  Motion 2350 Pro (on-demand arm commands)
- *   - MotionFeedbackPacket (25 bytes, 0xBB 0x66): Motion 2350 Pro --->  ESP32-S3 Brain  (25Hz motor + arm status)
+ *   - ControlPacket (14 bytes, 0xAA 0x55):        ESP32-S3 Brain  --->  Motion 2350 Pro (50Hz motor stream)
+ *   - ArmCommandPacket (14 bytes, 0xCC 0x77):     ESP32-S3 Brain  --->  Motion 2350 Pro (on-demand arm commands)
+ *   - MotionFeedbackPacket (26 bytes, 0xBB 0x66): Motion 2350 Pro --->  ESP32-S3 Brain  (25Hz motor + arm status)
  *
- * Every packet uses a 2-byte sync header, 1-byte packing (no struct padding),
- * and a trailing 8-bit XOR checksum to detect UART transmission errors.
+ * Every packet uses a 2-byte sync header, a protocol version byte, 1-byte packing
+ * (no struct padding), and a trailing 8-bit XOR checksum to detect UART transmission errors.
+ * The parsers drop packets whose version differs from UART_PROTOCOL_VERSION, so a Brain and
+ * a Motion 2350 Pro flashed from different protocol revisions do not act on each other's data.
  */
+
+// Increment whenever a UART packet layout or meaning changes; flash both boards together.
+constexpr uint8_t UART_PROTOCOL_VERSION = 1;
 
 // Arm command opcodes sent in ArmCommandPacket::cmd
 enum class ArmCommandType : uint8_t {
@@ -49,11 +54,12 @@ enum class ArmError : uint8_t {
 #pragma pack(push, 1)
 
 /**
- * @brief Motion command packet sent from ESP32-S3 Brain -> Motion 2350 Pro over UART (13 bytes).
+ * @brief Motion command packet sent from ESP32-S3 Brain -> Motion 2350 Pro over UART (14 bytes).
  */
 struct ControlPacket {
     uint8_t header1 = 0xAA;   // Sync byte 1
     uint8_t header2 = 0x55;   // Sync byte 2
+    uint8_t version = UART_PROTOCOL_VERSION;
     uint8_t pid_enable = 1;   // Control mode: 1 = Closed-loop PID (target_val is RPM), 0 = Open-loop raw PWM (-255..255)
     int16_t target_val[4];    // Wheel setpoints for [M1: Front-Left, M2: Front-Right, M3: Rear-Left, M4: Rear-Right]
     uint8_t buzzer_cmd = 0;   // Buzzer trigger: 1 = Emit a short beep on Motion 2350 Pro, 0 = Silent
@@ -61,11 +67,12 @@ struct ControlPacket {
 };
 
 /**
- * @brief Robotic arm command packet sent from ESP32-S3 Brain -> Motion 2350 Pro over UART (13 bytes).
+ * @brief Robotic arm command packet sent from ESP32-S3 Brain -> Motion 2350 Pro over UART (14 bytes).
  */
 struct ArmCommandPacket {
     uint8_t header1  = 0xCC;  // Sync byte 1
     uint8_t header2  = 0x77;  // Sync byte 2
+    uint8_t version  = UART_PROTOCOL_VERSION;
     uint8_t cmd      = 0;     // ArmCommandType opcode
     uint8_t joint_id = 0;     // Target joint (1..4) for MOVE_JOINT; 0 otherwise
     float   param1   = 0.0f;  // distance_cm (PICK/DROP) or angle_deg (MOVE_JOINT)
@@ -74,11 +81,12 @@ struct ArmCommandPacket {
 };
 
 /**
- * @brief Telemetry feedback packet sent from Motion 2350 Pro -> ESP32-S3 Brain over UART (25 bytes).
+ * @brief Telemetry feedback packet sent from Motion 2350 Pro -> ESP32-S3 Brain over UART (26 bytes).
  */
 struct MotionFeedbackPacket {
     uint8_t  header1 = 0xBB;  // Sync byte 1
     uint8_t  header2 = 0x66;  // Sync byte 2
+    uint8_t  version = UART_PROTOCOL_VERSION;
     int16_t  actual_pwm[4];   // Current PWM duty cycle (-255..255) applied to motors [M1..M4]
     int16_t  actual_rpm[4];   // Current wheel rotational speed (RPM) measured by encoders [M1..M4]
     uint32_t uptime_ms = 0;   // Motion 2350 Pro system uptime in milliseconds
@@ -88,6 +96,10 @@ struct MotionFeedbackPacket {
 };
 
 #pragma pack(pop)
+
+static_assert(sizeof(ControlPacket) == 14, "ControlPacket wire size changed");
+static_assert(sizeof(ArmCommandPacket) == 14, "ArmCommandPacket wire size changed");
+static_assert(sizeof(MotionFeedbackPacket) == 26, "MotionFeedbackPacket wire size changed");
 
 /**
  * @brief Computes an 8-bit XOR checksum over all bytes of a packet excluding the final checksum byte.
@@ -103,6 +115,14 @@ inline uint8_t calculateChecksum(const T& pkt) {
         xorSum ^= ptr[i];
     }
     return xorSum;
+}
+
+/**
+ * @brief True if the packet's checksum matches and it was built with this UART_PROTOCOL_VERSION.
+ */
+template <typename T>
+inline bool isAcceptablePacket(const T& pkt) {
+    return pkt.checksum == calculateChecksum(pkt) && pkt.version == UART_PROTOCOL_VERSION;
 }
 
 /**
@@ -158,8 +178,8 @@ public:
                     idx_ = 0;
                     T candidate;
                     memcpy(&candidate, buf_, sizeof(T));
-                    // Accept packet only if the checksum matches
-                    if (candidate.checksum == calculateChecksum(candidate)) {
+                    // Accept packet only if the checksum and protocol version match
+                    if (isAcceptablePacket(candidate)) {
                         outPkt = candidate;
                         return true;
                     }
@@ -232,14 +252,14 @@ public:
                     if (completed == ActiveType::TYPE_A) {
                         TA candidate;
                         memcpy(&candidate, buf_, sizeof(TA));
-                        if (candidate.checksum == calculateChecksum(candidate)) {
+                        if (isAcceptablePacket(candidate)) {
                             outA = candidate;
                             return DualPacketResult::PACKET_A;
                         }
                     } else {
                         TB candidate;
                         memcpy(&candidate, buf_, sizeof(TB));
-                        if (candidate.checksum == calculateChecksum(candidate)) {
+                        if (isAcceptablePacket(candidate)) {
                             outB = candidate;
                             return DualPacketResult::PACKET_B;
                         }

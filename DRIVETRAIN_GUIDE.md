@@ -13,13 +13,13 @@ PC Mission Control --UDP DRIVE (vx, vy, omega, pidMode) at 40 Hz--> ESP32-S3 Bra
                 - lib/MecanumKinematics: inverse kinematics + normalisation
                 - control mode (open loop / ESP PID / driver PID)
                                                                      |
-                    UART 115200, ControlPacket (13 bytes) every 20 ms (50 Hz)
+                    UART 115200, ControlPacket (14 bytes) every 20 ms (50 Hz)
                                                                      v
                                                Cytron Motion 2350 Pro (RP2350)
             src/Motion2350_Driver/main.cpp, lib/MotorPID: H-bridge PWM (20 kHz),
             quadrature encoders, optional 50 Hz PID, 350 ms UART watchdog
                                                                      |
-                    MotionFeedbackPacket (25 bytes) every 40 ms (25 Hz) back to the Brain
+                    MotionFeedbackPacket (26 bytes) every 40 ms (25 Hz) back to the Brain
 ```
 
 Pin assignments of the Motion 2350 Pro are in `lib/MotorPID/MotionPins.h`. Packet layouts are in `lib/RobotProtocol/RobotProtocol.h`.
