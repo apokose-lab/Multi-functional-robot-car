@@ -47,7 +47,7 @@ static const char* armStateName(ArmState s) {
  * @brief Optional non-blocking USB Serial command console for standalone bench testing
  *        when the Motion 2350 Pro is connected directly to a PC over USB.
  *        Commands: pick <dist> [h], drop <dist> [h], ik <dist> [h], ready, park,
- *                  open, close, stop, off, pos, <1..4>:<angle>
+ *                  open, close, stop, off, pos, encraw, <1..4>:<angle>
  */
 static void handleUsbDebugCommands() {
     static char lineBuf[64];
@@ -84,6 +84,9 @@ static void handleUsbDebugCommands() {
             } else if (input == "stop") {
                 arm.stopAllMotion();
                 Serial.println("[ARM] STOP");
+            } else if (input == "encraw") {
+                // Bench only: blocks the loop for a few seconds and ignores the Brain meanwhile
+                drivetrain.runEncoderRawDiagnostic(Serial);
             } else if (input == "pos") {
                 Serial.print("[ARM] State=");
                 Serial.print(armStateName(arm.getState()));

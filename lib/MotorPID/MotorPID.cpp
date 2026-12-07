@@ -80,6 +80,50 @@ void MotorPID::stopAll() {
     }
 }
 
+void MotorPID::runEncoderRawDiagnostic(Print& out) {
+    static const char* const NAMES[NUM_MOTORS] = {"M1 FL", "M2 FR", "M3 RL", "M4 RR"};
+    stopAll();
+    out.printf("[ENCRAW] pwm=%d run=%lums per motor\n", ENCRAW_PWM, (unsigned long)ENCRAW_RUN_MS);
+
+    for (uint8_t i = 0; i < NUM_MOTORS; i++) {
+        noInterrupts();
+        const long count0 = s_encCount[i];
+        const uint32_t a0 = s_pulseA[i];
+        const uint32_t b0 = s_pulseB[i];
+        interrupts();
+
+        setMotorHardware(i, ENCRAW_PWM);
+        delay(ENCRAW_RUN_MS);
+        setMotorHardware(i, 0);
+        delay(ENCRAW_PAUSE_MS); // let the wheel coast down so trailing pulses are counted
+
+        noInterrupts();
+        const long count1 = s_encCount[i];
+        const uint32_t a1 = s_pulseA[i];
+        const uint32_t b1 = s_pulseB[i];
+        interrupts();
+
+        out.printf("[ENCRAW] %s rawCount=%+ld pulsesA=%lu pulsesB=%lu encDir=%d\n",
+                   NAMES[i], count1 - count0, (unsigned long)(a1 - a0), (unsigned long)(b1 - b0),
+                   encDir_[i]);
+    }
+
+    // Re-baseline the PID measurement so the counts taken here do not show up as one
+    // large speed sample on the next update().
+    for (uint8_t i = 0; i < NUM_MOTORS; i++) {
+        noInterrupts();
+        prevEncCount_[i] = s_encCount[i];
+        prevPulseA_[i]   = s_pulseA[i];
+        prevPulseB_[i]   = s_pulseB[i];
+        interrupts();
+        filteredRPM_[i] = 0.0f;
+        measuredRPM_[i] = 0;
+    }
+    stopAll();
+    lastPIDTime_ = millis();
+    out.println("[ENCRAW] done (rawCount > 0 means the encoder counts up when driven forward)");
+}
+
 void MotorPID::setTargets(uint8_t mode, const int16_t targets[NUM_MOTORS]) {
     if (mode != pidMode_) {
         for (uint8_t i = 0; i < NUM_MOTORS; i++) {

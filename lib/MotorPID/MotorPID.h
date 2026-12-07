@@ -24,6 +24,15 @@ public:
     void update(uint32_t intervalMs = 20);
     MotionFeedbackPacket buildFeedbackPacket(uint32_t uptimeMs);
 
+    // Bench diagnostic for encoder wiring and polarity (USB console command "encraw").
+    // Runs each motor forward in open loop for ENCRAW_RUN_MS, one at a time, and prints
+    // the raw quadrature count change (before the encDir_ correction) and the phase A/B
+    // pulse counts. Blocking for about 3.6 s; wheels must be off the ground.
+    static constexpr int16_t  ENCRAW_PWM      = 80;
+    static constexpr uint32_t ENCRAW_RUN_MS   = 600;
+    static constexpr uint32_t ENCRAW_PAUSE_MS = 300;
+    void runEncoderRawDiagnostic(Print& out);
+
 private:
     void setMotorHardware(uint8_t i, int16_t pwm);
 
