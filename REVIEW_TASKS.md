@@ -181,3 +181,14 @@ To verify on the robot / Windows:
 - Serial arm commands (`pick 18`, `drop 16 5`, `park`, `open`, `close`, `off`, `stop`) on the Brain console.
 - Camera: boot with the hotspot off; the board restarts after the retries and streams once the hotspot is on.
 - Windows: pc-controller builds; dashboard at http://127.0.0.1:8080 works; `--lan` makes it reachable from another host.
+
+### Phase 2 (tag `phase-2-done`)
+
+Done: T2.1–T2.8. Deviations: T2.3 keeps `include/secrets.h` in `.gitignore` because a local untracked file with that name exists; T2.6 renames only the two ultrasonic STL files (the other STL names still contain spaces).
+
+Builds and tests at the end of the phase: Brain, Motion, Camera 0 warnings; pc-controller clean build 0 warnings (was 13); `--glass-test` passes; `--headless-test` identical to the baseline; `pio test -e native` 3/3; `py_compile` OK. T2.2 kinematics checked bit-identical to the old inline code on 2 million random inputs.
+
+To verify on the robot / Windows:
+- Drive in all modes once (open loop, ESP PID, driver PID) after flashing the Brain; T2.2 should not change anything.
+- Windows: pc-controller builds without warnings; `--no-browser` suppresses the browser.
+- Publish the `best.pt` GitHub Release and replace `<RELEASE_URL>` in `README.md` and `python_vision/README.md`.
