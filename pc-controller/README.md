@@ -2,6 +2,10 @@
 
 Windows C++17 offboard Mission Control server for the Multi-Functional Robot Car. The PC runs 2D FastSLAM, fuses RPLIDAR C1 scans with the 3x HC-SR04 ultrasonic array, plans collision-free Any-Angle Theta\* paths with holonomic Mecanum control, and serves the live web dashboard + REST API on `http://127.0.0.1:8080`.
 
+## Target Platform
+
+The target platform is **Windows** (Winsock2 UDP/HTTP). On other platforms the program still builds and the self-tests (`--glass-test`, `--headless-test`) run, but networking is compiled out: at start-up it prints `UDP/HTTP networking is only supported on Windows` and cannot connect to the robot or serve the dashboard.
+
 ## Layout
 
 - **Main loop & REST API:** `main.cpp`

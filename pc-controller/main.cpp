@@ -489,6 +489,12 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp,
 
 int main(int argc, char** argv)
 {
+#ifndef _WIN32
+    // The socket code is Windows-only (Winsock). Other platforms build the SLAM,
+    // simulator and self-tests, but cannot talk to the robot or serve the dashboard.
+    std::cerr << "WARNING: UDP/HTTP networking is only supported on Windows; "
+                 "only --glass-test and --headless-test are useful on this platform.\n";
+#endif
     bool openBrowser = true;
     bool lanAccess = false;
     uint16_t httpPort = 8080;
