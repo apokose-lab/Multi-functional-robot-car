@@ -14,7 +14,7 @@ import torch
 from ultralytics import YOLO
 
 import robot_constants
-from calibration_region import convex_hull, hull_contains
+from calibration_region import convex_hull, hull_contains, nearest_calibrated_index
 from capture_clock import clock_offset_ms, last_frame_timestamp_ms, status_url_for
 
 CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
@@ -744,6 +744,8 @@ def main() -> int:
 
             last_sent_at = time.perf_counter()
             sorted_batch = sorted(batch, key=lambda d: d["r_cm"])
+            # Alignment target: the nearest detection inside the calibrated region (T-P17).
+            nearest_idx = nearest_calibrated_index(sorted_batch)
             for idx, item in enumerate(sorted_batch):
                 if not running:
                     break
@@ -752,7 +754,7 @@ def main() -> int:
                     "left_mm": round(-item["y_cm"] * 10.0, 1),
                     "cam_x_cm": round(item["x_cm"], 2),
                     "cam_y_cm": round(item["y_cm"], 2),
-                    "is_nearest": idx == 0,
+                    "is_nearest": idx == nearest_idx,
                     "confidence": round(item["conf"], 3),
                     "capture_ms": round(item["capture_ms"]),
                     "in_calibrated_region": item["in_calibrated_region"],

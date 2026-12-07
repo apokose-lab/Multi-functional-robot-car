@@ -6,7 +6,7 @@ pixel coordinates) and tests whether a detection lies inside it. No third-party
 imports, so it is unit-tested on any machine.
 """
 
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 Point = Tuple[float, float]
 
@@ -45,3 +45,16 @@ def hull_contains(hull: Sequence[Point], point: Sequence[float]) -> bool:
         if _cross(a, b, p) < 0.0:
             return False
     return True
+
+
+def nearest_calibrated_index(items: Sequence[dict]) -> Optional[int]:
+    """Index of the detection that Mission Control may align to (T-P17): the smallest
+    "r_cm" among detections with "in_calibrated_region" true. None when no detection is
+    inside the calibrated region. Detections outside it are still posted for the map."""
+    best: Optional[int] = None
+    for idx, item in enumerate(items):
+        if not item["in_calibrated_region"]:
+            continue
+        if best is None or item["r_cm"] < items[best]["r_cm"]:
+            best = idx
+    return best

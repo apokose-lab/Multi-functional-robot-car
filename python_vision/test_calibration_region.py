@@ -2,7 +2,7 @@
 
 import unittest
 
-from calibration_region import convex_hull, hull_contains
+from calibration_region import convex_hull, hull_contains, nearest_calibrated_index
 
 
 class CalibrationRegionTest(unittest.TestCase):
@@ -29,6 +29,19 @@ class CalibrationRegionTest(unittest.TestCase):
         for p in pts:
             self.assertTrue(hull_contains(hull, p))
         self.assertFalse(hull_contains(hull, (320.0, 100.0)))  # far up the image: beyond 30 cm
+
+
+    def test_nearest_is_chosen_inside_the_calibrated_region_only(self):
+        items = [
+            {"r_cm": 12.0, "in_calibrated_region": False},  # nearest overall, but extrapolated
+            {"r_cm": 30.0, "in_calibrated_region": True},
+            {"r_cm": 20.0, "in_calibrated_region": True},
+        ]
+        self.assertEqual(nearest_calibrated_index(items), 2)
+
+    def test_no_nearest_when_nothing_is_calibrated(self):
+        self.assertIsNone(nearest_calibrated_index([{"r_cm": 12.0, "in_calibrated_region": False}]))
+        self.assertIsNone(nearest_calibrated_index([]))
 
 
 if __name__ == "__main__":

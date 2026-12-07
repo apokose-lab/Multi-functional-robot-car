@@ -109,6 +109,7 @@ Note (T-P2): the IK alone reaches from about −4 cm (behind the sensor face) to
 - [x] T-P14 K5 (low priority): map merge radius 100 mm; skip map updates while |omega| is above the "spinning fast" threshold already used for SLAM.
 - [x] T-P15 Docs: `README.md` "Pick pipeline" section (chain table pixel → servo, frames and units at each hop, the constants list, the two calibration procedures). Tag `phase-p-done`.
 - [x] T-P16 `[BEHAVIOUR]` Before the T-P9 grasp check the robot backs straight up `GRASP_BACKOFF_CM` (9 cm) at the stop-and-look minimum drive PWM, stops, settles, then checks. The Brain's rear safety stays active; with a rear obstacle (or no fresh rear clearance) the check runs without backing up and this is logged.
+- [x] T-P17 `[BEHAVIOUR]` `yolo_camera.py`: `is_nearest` goes to the nearest detection among those with `in_calibrated_region` true. Detections outside the region are still posted for the map.
 
 Order (decided by the human, 2026-12-07): T-P5 and T-P6 depend on a simulated camera that did not exist, and T-P5 on T-P6, T-P7 and T-P10. Done as: simulated camera + T-P6, then T-P7, then T-P5 (calibrated-region flag treated as true until T-P10), then the rest in order.
 
