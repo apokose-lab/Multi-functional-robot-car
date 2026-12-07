@@ -123,17 +123,55 @@ bool ScanReceiver::push(std::uint8_t byte, ScanPoint& point)
         return false;
     }
 
-    if (parseScanPoint(sample, sampleSize, point))
+    ScanPoint  candidate{};
+    const bool plausible = parseScanPoint(sample, sampleSize, candidate) &&
+                           (!hasPrevious || isPlausibleAfterPrevious(candidate));
+    if (!plausible)
     {
-        sampleBytesReceived = 0;
-        return true;
+        // Either the window is misaligned or the previous sample was. Start a new
+        // run at the next byte offset; the old previous sample is no reference.
+        aligned      = false;
+        plausibleRun = 0;
+        hasPrevious  = false;
+        slideWindowByOneByte();
+        return false;
     }
 
+    previous            = candidate;
+    hasPrevious         = true;
+    sampleBytesReceived = 0;
+
+    if (!aligned)
+    {
+        ++plausibleRun;
+        if (plausibleRun < samplesToRelock)
+        {
+            return false;
+        }
+        aligned      = true;
+        plausibleRun = 0;
+    }
+
+    point = candidate;
+    return true;
+}
+
+bool ScanReceiver::isPlausibleAfterPrevious(const ScanPoint& next) const
+{
+    if (next.newRotation)
+    {
+        // A rotation has hundreds of samples. A window shifted by one byte starts
+        // on the angle byte, whose check bit decodes as newRotation every time.
+        return !previous.newRotation;
+    }
+    return next.angleDeg > previous.angleDeg;
+}
+
+void ScanReceiver::slideWindowByOneByte()
+{
     for (std::size_t i = 1; i < sampleSize; ++i)
     {
         sample[i - 1] = sample[i];
     }
-
     sampleBytesReceived = sampleSize - 1;
-    return false;
 }

@@ -19,6 +19,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T1.8 `[ASK]` `[BEHAVIOUR]` Command watchdog: Brain uses 900 ms (`REMOTE_WATCHDOG_MS`), Motion uses 350 ms. Ask the human how often the PC sends DRIVE packets, then set the Brain value to about 3x that period (likely 250–300 ms) as a named constant.
 - [x] T1.9 `[BEHAVIOUR]` Serial-console arm commands in `handleSerialCommands()` must go through the same path as UDP arm commands (`startArmHook`) so `MODE_ARM_ACTION` is set consistently.
 - [x] T1.10 `[BEHAVIOUR]` Camera firmware: when Wi-Fi or camera init fails, `setup()` returns and the board idles forever. Retry with back-off and call `ESP.restart()` after a limit.
+- [x] T1.11 `[BEHAVIOUR]` `ScanReceiver` (`lib/LIDAR-C1`) can stay misaligned after a dropped LiDAR UART byte, because a shifted 5-byte window can still pass the flag/check-bit test and the receiver only shifts on invalid samples (found in T3.5, `test/test_lidar_protocol`). After an alignment loss, do not accept a sample at once: require several consecutive plausible samples (angles rising and in 0–360) before emitting again. A clean stream must behave as before. Update the native test so the dropped-byte case passes.
 
 ## Phase 2 — Remove dead and duplicate material
 
