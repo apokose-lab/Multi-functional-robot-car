@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Firmware (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [esp32s3_brain, motion2350_pro, esp32s3_camera]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Use placeholder Wi-Fi credentials
+        run: cp lib/RobotSecrets/RobotSecrets.example.h lib/RobotSecrets/RobotSecrets.h
+      - name: Build
+        run: pio run -e ${{ matrix.env }}
+
+  native-tests:
+    name: Firmware unit tests (native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-native-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Run tests
+        run: pio test -e native
+
+  pc-controller:
+    name: PC Mission Control (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S pc-controller -B pc-controller/build
+      - name: Build
+        run: cmake --build pc-controller/build --config Release
+      - name: Self-tests (--glass-test, --headless-test)
+        run: ctest --test-dir pc-controller/build -C Release --output-on-failure
+
+  python-vision:
+    name: Vision client syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile
+        run: python -m py_compile python_vision/yolo_camera.py

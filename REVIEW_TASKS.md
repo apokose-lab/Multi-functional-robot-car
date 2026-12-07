@@ -58,7 +58,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T4.4 README: fix every mismatch — `best.pt` statement, credentials statement, "SLAM Completed" vs "Future Improvements", Windows PC vs MacBook, three (not two) microcontrollers, folder tree (`Flowcharts/`, `pc-controller/`, `DRIVETRAIN_GUIDE.md`), PC build steps, embed `Flowcharts/system_architecture.drawio.svg`. `[ASK]` contributor names and licence.
 - [x] T4.5 `[ASK]` Add a wiring/pin table and power diagram section (the human provides the facts; you format them).
 - [x] T4.6 Add a short `CONTRIBUTING.md` (no `LICENSE` file, by decision of the human) (branch naming, commit format, build/test commands).
-- [ ] T4.7 Add `.github/workflows/ci.yml`: build the three PlatformIO envs, run `pio test -e native`, build `pc-controller` on `windows-latest` and run its tests.
+- [x] T4.7 Add `.github/workflows/ci.yml`: build the three PlatformIO envs, run `pio test -e native`, build `pc-controller` on `windows-latest` and run its tests.
 
 ## Baseline
 
