@@ -196,6 +196,10 @@ The Windows PC requires Python, OpenCV, Ultralytics, the appropriate PyTorch ins
 | 4-DOF robotic arm | Developed |
 | Autonomous pick-and-place | In development |
 
+## Known Issues
+
+- Motion 2350 Pro GP29 (M1 front-left encoder, phase B) is also connected to the board's VIN measurement divider. M1 phase B may not read reliably; phase A on GP28 is the primary signal. Pin assignments are in `lib/MotorPID/MotionPins.h`.
+
 ## Future Improvements
 
 - Improve camera streaming and real-time detection performance.

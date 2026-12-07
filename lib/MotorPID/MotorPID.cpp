@@ -1,15 +1,11 @@
 #include "MotorPID.h"
+#include "MotionPins.h"
 
 namespace {
-    const uint8_t M_PINS[MotorPID::NUM_MOTORS][2] = {
-        {14, 15}, // M1: Front-Left
-        {13, 12}, // M2: Front-Right
-        {10, 11}, // M3: Rear-Left
-        {8, 9}    // M4: Rear-Right
-    };
-
-    const uint8_t ENC_A[MotorPID::NUM_MOTORS] = {4, 6, 18, 26};
-    const uint8_t ENC_B[MotorPID::NUM_MOTORS] = {5, 7, 19, 27};
+    static_assert(MotionPins::NUM_MOTORS == MotorPID::NUM_MOTORS, "Pin table and driver disagree on motor count");
+    const auto& M_PINS = MotionPins::MOTOR;
+    const auto& ENC_A  = MotionPins::ENC_A;
+    const auto& ENC_B  = MotionPins::ENC_B;
 
     const int8_t MOTOR_DIR[MotorPID::NUM_MOTORS] = {1, 1, 1, 1};
 

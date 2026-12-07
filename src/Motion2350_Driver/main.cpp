@@ -2,6 +2,7 @@
 #include <RobotProtocol.h>
 #include <MotorPID.h>
 #include <ServoArm.h>
+#include <MotionPins.h>
 
 /**
  * @file src/Motion2350_Driver/main.cpp
@@ -19,10 +20,10 @@
  *      back to ESP32-S3 at 25Hz (40ms).
  */
 
-// UART1 hardware pins wired to ESP32-S3 Brain (GPIO 43/44) and onboard buzzer pin
-const uint8_t MOTION_UART_TX = 16; // GP16 (TX) -> GPIO 44 (RX) on ESP32-S3
-const uint8_t MOTION_UART_RX = 17; // GP17 (RX) -> GPIO 43 (TX) on ESP32-S3
-const uint8_t BUZZER_PIN     = 22; // Onboard piezoelectric buzzer on Motion 2350 Pro
+// UART1 to the ESP32-S3 Brain and the onboard buzzer; values live in MotionPins.h
+const uint8_t MOTION_UART_TX = MotionPins::UART_TX;
+const uint8_t MOTION_UART_RX = MotionPins::UART_RX;
+const uint8_t BUZZER_PIN     = MotionPins::BUZZER;
 
 // Subsystems and single-stream dual-header UART parser
 MotorPID drivetrain;

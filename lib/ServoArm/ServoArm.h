@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <RobotProtocol.h>
+#include <MotionPins.h>
 
 /**
  * @file ServoArm.h
@@ -79,11 +80,12 @@ public:
     // =========================================================================
     // 1. Hardware Pin Assignments (Cytron Motion 2350 Pro Servo Ports 1..5)
     // =========================================================================
-    static constexpr uint8_t PIN_J1_S1   = 0; // GP0 - Base Left  (SER0049, PWM0-A)
-    static constexpr uint8_t PIN_J1_S2   = 1; // GP1 - Base Right (SER0049, PWM0-B, inverted)
-    static constexpr uint8_t PIN_J2      = 2; // GP2 - Elbow      (SER0049, PWM1-A)
-    static constexpr uint8_t PIN_J3      = 3; // GP3 - Wrist      (MG90S,   PWM1-B)
-    static constexpr uint8_t PIN_J4_GRIP = 4; // GP4 - Gripper    (MG90S,   PWM2-A)
+    // Values live in MotionPins.h; these names are kept for the existing code.
+    static constexpr uint8_t PIN_J1_S1   = MotionPins::SERVO_J1_S1;   // GP0 - Base Left
+    static constexpr uint8_t PIN_J1_S2   = MotionPins::SERVO_J1_S2;   // GP1 - Base Right (inverted)
+    static constexpr uint8_t PIN_J2      = MotionPins::SERVO_J2;      // GP2 - Elbow
+    static constexpr uint8_t PIN_J3      = MotionPins::SERVO_J3;      // GP3 - Wrist
+    static constexpr uint8_t PIN_J4_GRIP = MotionPins::SERVO_J4_GRIP; // GP4 - Gripper
 
     // Standard 50Hz servo PWM timing (20,000 us period at 1 MHz tick)
     static constexpr uint16_t PWM_WRAP_US    = 19999; // 20,000 ticks @ 1 us/tick = 50.000 Hz
