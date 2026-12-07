@@ -126,6 +126,7 @@ MissionRun runMission(Vec2 mappedMm, std::optional<Vec2> trueMm)
     double     lookYaw  = 0.0;
     for (double t = 0.0; t < 120.0; t += kDt)
     {
+        mission.reportRearClearanceMm(sim.rearClearanceMm(), t);
         const auto step = mission.update(slam, nav, slam.pose(), tuning, t);
         int16_t                     rpm[4]{};
         uint16_t                    us[3]{};
@@ -197,33 +198,48 @@ bool runLookAroundTests()
     ok &= offsetOk;
     return ok;
 }
-// Standalone visual pick with grasp verification (K3). The simulated grasp fails for
-// the first failedGrasps pick attempts (the paper stays on the floor).
-bool runGraspScenario(const char* name, int failedGrasps, int expectPicks, int expectCollected)
+// Standalone visual pick with grasp verification (K3) and the backoff before it (T-P16).
+// The simulated grasp fails for the first failedGrasps pick attempts (the paper stays on
+// the floor). The simulated room has a wall 95 mm behind the start position, so a near
+// paper leaves too little rear clearance to back up and a far one leaves enough.
+bool runGraspScenario(const char* name, Vec2 paper, int failedGrasps, int expectPicks, int expectCollected,
+                      bool expectBackoff)
 {
     FastSlam2D           slam;
     HolonomicNavigator   nav;
     RoomCoverageMission  mission;
     VirtualRoomSimulator sim;
     MotionTuning         tuning{};
-    const Vec2           paper{380.0, -60.0};
     sim.clearPapers();
     sim.addVirtualPaper(paper);
     sim.setCameraLatencySec(kDetectionDelaySec);
     mission.setAutoSimulateArm(true);
     mission.startVisualPickTest();
 
-    int  picks       = 0;
-    bool wasPicking  = false;
-    bool sawRelease  = false;
+    int    picks       = 0;
+    bool   wasPicking  = false;
+    bool   sawRelease  = false;
+    bool   verifying   = false;
+    Pose2D verifyStart{};
+    double maxBackMm   = 0.0;
     for (double t = 0.0; t < 60.0 && mission.stage() != MissionStage::IDLE; t += kDt)
     {
         for (const auto& det : sim.pollLiveCamera(t, mission.cameraConfig()))
         {
             mission.reportLiveCameraPaper(det.xCm, det.yCm, 0.95, t, det.captureSec);
         }
+        mission.reportRearClearanceMm(sim.rearClearanceMm(), t);
         const auto step    = mission.update(slam, nav, slam.pose(), tuning, t);
         const bool picking = mission.stage() == MissionStage::WAITING_ARM_PICKUP;
+        const bool nowVerifying = mission.stage() == MissionStage::VERIFYING_PICK;
+        if (nowVerifying && !verifying) verifyStart = sim.truePose();
+        if (nowVerifying)
+        {
+            const Pose2D p = sim.truePose();
+            maxBackMm      = std::max(maxBackMm, -((p.x - verifyStart.x) * std::cos(verifyStart.yaw) +
+                                                   (p.y - verifyStart.y) * std::sin(verifyStart.yaw)));
+        }
+        verifying = nowVerifying;
         if (picking && !wasPicking) ++picks;
         wasPicking = picking;
         sawRelease |= mission.stage() == MissionStage::WAITING_ARM_RELEASE;
@@ -237,12 +253,16 @@ bool runGraspScenario(const char* name, int failedGrasps, int expectPicks, int e
         int16_t                     rpm[4]{};
         uint16_t                    us[3]{};
         std::vector<RawLidarSample> scan;
-        sim.step(step.drive, kDt, rpm, us, scan);
+        if (sim.step(step.drive, kDt, rpm, us, scan)) slam.processScan(scan, 0.0);
+        slam.integrateWheelOdometry(rpm, kDt);
     }
-    const bool ok = mission.stage() == MissionStage::IDLE && picks == expectPicks &&
-                    mission.collectedCount() == expectCollected && sawRelease == (failedGrasps > 0);
+    // Backed up: about GRASP_BACKOFF_CM (open loop at the minimum PWM, so within 3 cm).
+    const bool backoffOk = expectBackoff ? std::abs(maxBackMm - GRASP_BACKOFF_CM * 10.0) <= 30.0 : maxBackMm < 5.0;
+    const bool ok        = mission.stage() == MissionStage::IDLE && picks == expectPicks &&
+                    mission.collectedCount() == expectCollected && sawRelease == (failedGrasps > 0) && backoffOk;
     std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << ": picks=" << picks << " collected="
-              << mission.collectedCount() << " released=" << (sawRelease ? "yes" : "no") << " ("
+              << mission.collectedCount() << " released=" << (sawRelease ? "yes" : "no") << " backed up "
+              << std::fixed << std::setprecision(1) << maxBackMm / 10.0 << " cm ("
               << mission.visualPickStatus() << ")\n";
     return ok;
 }
@@ -276,9 +296,12 @@ int runVisualAlignTest()
     bool ok = true;
     for (const auto& sc : scenarios) ok &= runScenario(sc);
     ok &= runLookAroundTests();
-    ok &= runGraspScenario("grasp OK", 0, 1, 1);
-    ok &= runGraspScenario("grasp fails once, re-align, OK", 1, 2, 1);
-    ok &= runGraspScenario("grasp fails twice, give up", 2, 2, 0);
+    const Vec2 nearPaper{380.0, -60.0}; // ~21 cm rear clearance at the pick: no backoff
+    const Vec2 farPaper{550.0, -60.0};  // ~38 cm rear clearance: backs up GRASP_BACKOFF_CM
+    ok &= runGraspScenario("grasp OK", farPaper, 0, 1, 1, true);
+    ok &= runGraspScenario("grasp fails once, re-align, OK", farPaper, 1, 2, 1, true);
+    ok &= runGraspScenario("grasp fails twice, give up", farPaper, 2, 2, 0, true);
+    ok &= runGraspScenario("rear wall: no backoff, grasp fails once", nearPaper, 1, 2, 1, false);
     ok &= runMergeRadiusTest();
     std::cout << (ok ? "[ALIGN-TEST] PASS\n" : "[ALIGN-TEST] FAIL\n");
     return ok ? 0 : 1;

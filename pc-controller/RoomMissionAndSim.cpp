@@ -1,9 +1,11 @@
 #include "RoomMissionAndSim.h"
+
 #include "ObstacleAvoidance.h" // lib/Safety, include path set in CMakeLists.txt
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iostream>
 #include <queue>
 
 namespace rc
@@ -251,18 +253,86 @@ void RoomCoverageMission::failActivePaper(const char* status)
     stage_            = MissionStage::SEARCHING_ROOM;
 }
 
-// K3: wait for fresh detections after HOLDING. If the median of them is still within
-// GRASP_VERIFY_RADIUS_CM of the locked pick position, the paper was not taken.
-void RoomCoverageMission::verifyGrasp(double nowSec)
+void RoomCoverageMission::reportRearClearanceMm(double clearanceMm, double nowSec)
 {
-    if (graspVerifyStartSec_ < 0.0) graspVerifyStartSec_ = nowSec;
+    rearClearanceMm_    = clearanceMm;
+    rearClearanceAtSec_ = nowSec;
+}
+
+// T-P16 + K3: back straight up GRASP_BACKOFF_CM (unless the rear is blocked or unknown),
+// stop, settle, then wait for fresh detections. If their median is still within
+// GRASP_VERIFY_RADIUS_CM of the locked pick position (shifted forward by the distance
+// actually backed up), the paper was not taken. The Brain's rear safety stays active
+// while reversing.
+DriveCmd RoomCoverageMission::verifyGrasp(Pose2D pose, const MotionTuning& tuning, double nowSec)
+{
+    if (graspCheckPhase_ == GraspCheckPhase::START)
+    {
+        const bool   rearKnown = nowSec - rearClearanceAtSec_ <= REAR_CLEARANCE_MAX_AGE_SEC;
+        const double neededMm  = RobotConstants::SAFETY_BACK_STOP_MM + GRASP_BACKOFF_CM * 10.0;
+        if (!rearKnown || rearClearanceMm_ <= neededMm)
+        {
+            char buf[160];
+            if (rearKnown)
+            {
+                std::snprintf(buf, sizeof(buf), "Rear obstacle at %.0f mm (need > %.0f): grasp check without backing up",
+                              rearClearanceMm_, neededMm);
+            }
+            else
+            {
+                std::snprintf(buf, sizeof(buf), "Rear clearance unknown: grasp check without backing up");
+            }
+            std::clog << "[PICK] " << buf << "\n";
+            visualPickStatus_    = buf;
+            graspCheckPhase_     = GraspCheckPhase::CHECKING;
+            graspVerifyStartSec_ = nowSec;
+            return {};
+        }
+        graspBackoffStartPose_ = pose;
+        // Reverse until odometry shows GRASP_BACKOFF_CM; the time limit only guards against
+        // a robot that does not move (e.g. the Brain's rear safety stopped it).
+        graspPhaseEndSec_ = nowSec + GRASP_BACKOFF_TIMEOUT_FACTOR * GRASP_BACKOFF_CM * alignCfg_.driveSecPerCm;
+        graspCheckPhase_       = GraspCheckPhase::BACKING;
+        visualPickStatus_      = "Arm HOLDING, backing up before the grasp check...";
+    }
+
+    // Distance backed up along the start heading, from the SLAM/odometry pose.
+    const auto backedUpCm = [&]() {
+        const double dx = pose.x - graspBackoffStartPose_.x;
+        const double dy = pose.y - graspBackoffStartPose_.y;
+        return -(dx * std::cos(graspBackoffStartPose_.yaw) + dy * std::sin(graspBackoffStartPose_.yaw)) / 10.0;
+    };
+
+    if (graspCheckPhase_ == GraspCheckPhase::BACKING)
+    {
+        if (nowSec < graspPhaseEndSec_ && backedUpCm() < GRASP_BACKOFF_CM)
+        {
+            DriveCmd back{};
+            back.vx = -std::min(alignCfg_.minDrivePwm, tuning.cruiseSpeedPwm);
+            return back;
+        }
+        graspCheckPhase_  = GraspCheckPhase::SETTLING;
+        graspPhaseEndSec_ = nowSec + alignCfg_.settleAfterStopSec;
+        return {};
+    }
+
+    if (graspCheckPhase_ == GraspCheckPhase::SETTLING)
+    {
+        if (nowSec < graspPhaseEndSec_) return {};
+        // Measured, not commanded: the Brain may have slowed or stopped the reverse.
+        graspBackoffDoneCm_ = std::max(0.0, backedUpCm());
+        graspCheckPhase_     = GraspCheckPhase::CHECKING;
+        graspVerifyStartSec_ = nowSec;
+        visualPickStatus_    = "Arm HOLDING, checking grasp with camera...";
+        return {};
+    }
 
     double xCm   = 0.0;
     double yCm   = 0.0;
     int    count = 0;
     if (medianDetectionSince(graspVerifyStartSec_, xCm, yCm, count))
     {
-        if (std::hypot(xCm - lockedPickXCm_, yCm - lockedPickYCm_) <= GRASP_VERIFY_RADIUS_CM)
+        if (std::hypot(xCm - (lockedPickXCm_ + graspBackoffDoneCm_), yCm - lockedPickYCm_) <= GRASP_VERIFY_RADIUS_CM)
         {
             startArmRelease(nowSec);
         }
@@ -270,12 +340,13 @@ void RoomCoverageMission::verifyGrasp(double nowSec)
         {
             acceptGrasp();
         }
-        return;
+        return {};
     }
     if (nowSec - graspVerifyStartSec_ >= GRASP_VERIFY_TIMEOUT_SEC)
     {
         acceptGrasp(); // nothing seen near the pick position
     }
+    return {};
 }
 
 void RoomCoverageMission::acceptGrasp()
@@ -581,6 +652,8 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
         {
             // HOLDING is not proof of a grasp: check with the camera first (K3).
             graspVerifyStartSec_ = -1.0;
+            graspCheckPhase_     = GraspCheckPhase::START;
+            graspBackoffDoneCm_  = 0.0;
             visualPickStatus_    = "Arm HOLDING, checking grasp with camera...";
             stage_               = MissionStage::VERIFYING_PICK;
             return true;
@@ -1012,7 +1085,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
         step.drive = {};
         if (stage_ == MissionStage::VERIFYING_PICK)
         {
-            verifyGrasp(nowSec);
+            step.drive = verifyGrasp(pose, tuning, nowSec);
         }
         else if (autoSimArm_ && (nowSec - armActionStartedSec_ >= 1.1))
         {
@@ -1401,6 +1474,21 @@ double VirtualRoomSimulator::castRayListMm(const std::vector<BoxObstacle>& list,
         }
     }
     return bestT;
+}
+
+double VirtualRoomSimulator::rearClearanceMm() const
+{
+    // Three rays straight back from the rear edge: both corners and the middle.
+    const double c     = std::cos(pose_.yaw);
+    const double s     = std::sin(pose_.yaw);
+    const double rearX = -RobotConstants::CHASSIS_LENGTH_MM / 2.0;
+    double       best  = 3000.0;
+    for (const double side : {-RobotConstants::CHASSIS_WIDTH_MM / 2.0, 0.0, RobotConstants::CHASSIS_WIDTH_MM / 2.0})
+    {
+        const Vec2 origin{pose_.x + c * rearX - s * side, pose_.y + s * rearX + c * side};
+        best = std::min(best, castLidarRayMm(origin, pose_.yaw + PI, 3000.0));
+    }
+    return best;
 }
 
 double VirtualRoomSimulator::castLidarRayMm(Vec2 origin, double worldAngleRad, double maxRangeMm) const

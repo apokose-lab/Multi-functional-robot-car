@@ -160,6 +160,7 @@ int runHeadlessSelfTest()
         uint16_t                    us[3]{};
         std::vector<RawLidarSample> scan;
 
+        mission.reportRearClearanceMm(sim.rearClearanceMm(), nowSec);
         const auto mStep   = mission.update(slam, nav, slam.pose(), tuning, nowSec);
         const bool gotScan = sim.step(mStep.drive, dt, rpm, us, scan);
         slam.integrateWheelOdometry(rpm, dt);
@@ -696,6 +697,7 @@ int main(int argc, char** argv)
                      sp.y + std::sin(sp.yaw) * task.targetForwardMm + std::cos(sp.yaw) * task.targetLeftMm});
             }
 
+            rt.mission.reportRearClearanceMm(rt.simulator.rearClearanceMm(), nowSec);
             const auto stepOut   = rt.mission.update(rt.slam, rt.navigator, rt.slam.pose(), rt.tuning, nowSec);
             rt.latestCmd         = stepOut.drive;
             rt.mappedTurnBlocked = stepOut.mappedTurnBlocked;
@@ -707,6 +709,8 @@ int main(int argc, char** argv)
             if (esp.connected)
             {
                 rt.slam.integrateWheelOdometry(esp.rpm, dtSec);
+                // sectorMm[1] is the Brain's back clearance (0 while its LiDAR is stale)
+                rt.mission.reportRearClearanceMm(esp.sectorMm[1], nowSec);
             }
 
             std::vector<RawLidarSample> realScan;

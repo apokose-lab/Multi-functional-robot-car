@@ -108,6 +108,7 @@ Note (T-P2): the IK alone reaches from about −4 cm (behind the sensor face) to
 - [x] T-P13 `[ASK]` Apply the T-P0 measurements to the constants; re-run the T-P2 tests and update the reference table above. Check `PICK_TARGET_CM` against the range where the preferred pitch solves, restricted to the usable band (`PICK_MIN_CM` up to the pitch edge) and the camera's calibrated near edge; keep 14.0 unless that check fails. (Done: no constant changed; at z = 3 cm the preferred pitch −60° solves from −2.4 to 16.6 cm; 14.0 keeps 2.6 cm to the pitch edge, 6 cm to `PICK_MIN_CM`, smallest joint-limit margin 36°. 14.0 confirmed by the human.)
 - [x] T-P14 K5 (low priority): map merge radius 100 mm; skip map updates while |omega| is above the "spinning fast" threshold already used for SLAM.
 - [x] T-P15 Docs: `README.md` "Pick pipeline" section (chain table pixel → servo, frames and units at each hop, the constants list, the two calibration procedures). Tag `phase-p-done`.
+- [x] T-P16 `[BEHAVIOUR]` Before the T-P9 grasp check the robot backs straight up `GRASP_BACKOFF_CM` (9 cm) at the stop-and-look minimum drive PWM, stops, settles, then checks. The Brain's rear safety stays active; with a rear obstacle (or no fresh rear clearance) the check runs without backing up and this is logged.
 
 Order (decided by the human, 2026-12-07): T-P5 and T-P6 depend on a simulated camera that did not exist, and T-P5 on T-P6, T-P7 and T-P10. Done as: simulated camera + T-P6, then T-P7, then T-P5 (calibrated-region flag treated as true until T-P10), then the rest in order.
 

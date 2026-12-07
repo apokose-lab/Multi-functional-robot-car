@@ -85,6 +85,14 @@ constexpr int MAX_PICK_ATTEMPTS = 2;
 // a paper still seen within this radius of the locked pick position means the grasp failed.
 constexpr double GRASP_VERIFY_TIMEOUT_SEC = 1.5;
 constexpr double GRASP_VERIFY_RADIUS_CM   = 3.0;
+// Before the grasp check the robot backs straight up this far (T-P16), so a paper left on
+// the floor is not hidden under the gripper and is seen clearly in front of the robot.
+constexpr double GRASP_BACKOFF_CM = 9.0;
+// Reversing gives up after this multiple of the nominal time (driveSecPerCm x distance).
+constexpr double GRASP_BACKOFF_TIMEOUT_FACTOR = 3.0;
+// A rear clearance (from the chassis edge, Brain LiDAR back sector) older than this is
+// unknown, and an unknown rear means no backing up.
+constexpr double REAR_CLEARANCE_MAX_AGE_SEC = 1.0;
 
 // Look-around after a map-based arrival without a camera sighting (K2): headings
 // relative to the arrival yaw, visited in this order with a stop at each.
@@ -179,6 +187,9 @@ public:
     void            reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec,
                                           double captureSec = -1.0);
     LiveCameraPaper liveCameraPaper(double nowSec) const;
+    // Rear clearance from the chassis edge (Brain LiDAR back sector, or the simulator).
+    // Decides whether the robot may back up before the grasp check (T-P16).
+    void            reportRearClearanceMm(double clearanceMm, double nowSec);
 
     // Friend's 4-DOF Robotic Arm Integration API hooks
     ArmTaskInfo currentArmTask() const { return activeArmTask_; }
@@ -247,7 +258,7 @@ private:
                                                  double& outLockedDistCm);
     void                  resetVisualAlign();
     void                  failActivePaper(const char* status);
-    void                  verifyGrasp(double nowSec);
+    DriveCmd              verifyGrasp(Pose2D pose, const MotionTuning& tuning, double nowSec);
     void                  acceptGrasp();
     void                  startArmRelease(double nowSec);
     void                  finishArmRelease(bool success);
@@ -289,7 +300,20 @@ private:
     double    yGainScale_    = 1.0;
     double    xGainScale_    = 1.0;
 
-    // Grasp verification state (K3)
+    // Grasp verification state (K3, T-P16 backoff)
+    enum class GraspCheckPhase : uint8_t
+    {
+        START,    // decide whether to back up
+        BACKING,  // reversing at the minimum drive PWM
+        SETTLING, // stopped, waiting for the chassis to settle
+        CHECKING  // collecting detections
+    };
+    GraspCheckPhase graspCheckPhase_       = GraspCheckPhase::START;
+    double          graspPhaseEndSec_      = 0.0;
+    Pose2D          graspBackoffStartPose_{};
+    double          graspBackoffDoneCm_    = 0.0; // distance actually backed up (odometry)
+    double          rearClearanceMm_       = 0.0;
+    double          rearClearanceAtSec_    = -100.0;
     double graspVerifyStartSec_ = -1.0;
     double lockedPickXCm_       = 0.0;
     double lockedPickYCm_       = 0.0;
@@ -369,6 +393,9 @@ public:
     void notifyPickupAt(Vec2 grabWorldPos);
 
     Pose2D                          truePose() const { return pose_; }
+    // Smallest LiDAR-visible distance straight behind the rear chassis edge (mm), like the
+    // Brain's back sector clearance.
+    double                          rearClearanceMm() const;
     const std::vector<BoxObstacle>& obstacles() const { return boxes_; }
     const std::vector<BoxObstacle>& lowObstacles() const { return lowBoxes_; }
 
