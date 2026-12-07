@@ -4,19 +4,19 @@
 
 This module provides real-time object detection for the Multi-Functional Robot Car project.
 
-It uses an ESP32-S3 AI Camera to capture live video and streams the frames to a MacBook, where a custom-trained YOLO11n model detects crumpled paper balls.
+It uses an ESP32-S3 AI Camera to capture live video and streams the frames to the Windows PC that also runs Mission Control and SLAM, where a custom-trained YOLO11n model detects crumpled paper balls.
 
 The vision system is designed to help the robot locate objects that can be collected by its robotic arm.
 
 ## System Architecture
 
-**ESP32-S3 AI Camera → Wi-Fi MJPEG Stream → MacBook → YOLO11n → Object Detection**
+**ESP32-S3 AI Camera → Wi-Fi MJPEG Stream → Windows PC → YOLO11n → Object Detection**
 
 - **Camera:** ESP32-S3 AI Camera v1.1 (OV3660)
 - **Communication:** HTTP MJPEG stream over Wi-Fi
-- **AI Processing:** MacBook Air M4
+- **AI Processing:** Windows PC (same machine as Mission Control)
 - **Inference Framework:** PyTorch + Ultralytics
-- **Acceleration:** Apple Metal Performance Shaders (MPS)
+- **Acceleration:** CUDA when an NVIDIA GPU with a CUDA-enabled PyTorch build is available, otherwise CPU
 - **Object Detection:** YOLO11n
 
 ## Dataset
@@ -57,7 +57,7 @@ These results are from model validation and do not necessarily represent real-wo
 
 ## Real-Time Inference
 
-The trained `best.pt` model runs on the MacBook using Apple MPS acceleration.
+The trained `best.pt` model runs on the Windows PC. With `--device auto` (the default) `select_device()` in `yolo_camera.py` picks the first available backend in this order: CUDA (`cuda:0`), Apple MPS (only relevant on a Mac development machine), CPU. A specific device can be forced with `--device`, e.g. `--device cpu`.
 
 The Python application:
 1. Connects to the ESP32 camera stream.
@@ -66,11 +66,11 @@ The Python application:
 4. Detects crumpled paper balls.
 5. Displays bounding boxes, confidence scores, and FPS.
 
-Observed performance during testing:
+Observed performance during early testing on a MacBook Air M4 (MPS), before the move to the Windows PC:
 - Camera FPS: 25+
 - YOLO FPS: 25+
 
-Performance may vary depending on network conditions and scene complexity.
+Performance on the Windows PC has not been measured yet and depends on the GPU (or CPU), network conditions and scene complexity.
 
 ## Project Structure
 
@@ -86,18 +86,20 @@ python_vision/
 
 ## Setup
 
-Create and activate a Python virtual environment:
+Create and activate a Python virtual environment (PowerShell on the Windows PC):
 
-```bash
-python3.12 -m venv .venv_yolo312
-source .venv_yolo312/bin/activate
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
 ```
 
 Install dependencies:
 
-```bash
+```powershell
 pip install -r requirements.txt
 ```
+
+The `torch` wheel installed from PyPI on Windows is CPU-only. For CUDA, first install the CUDA build of `torch` and `torchvision` (same versions as in `requirements.txt`) using the command from the PyTorch installation selector, then run the line above.
 
 Download the trained model `best.pt` (about 5.5 MB) from the GitHub Release and place it in the `python_vision/` directory:
 
@@ -117,7 +119,7 @@ $env:ROBOT_CAMERA_URL = "http://<camera-ip>/stream"
 
 Run real-time detection:
 
-```bash
+```powershell
 python yolo_camera.py
 ```
 

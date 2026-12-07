@@ -2,7 +2,7 @@
 
 An autonomous mobile robotics platform combining mecanum drive, multi-sensor perception, AI-based object detection, LiDAR, navigation, and robotic manipulation.
 
-The project uses two embedded controllers and an external Windows PC to distribute real-time hardware control and computationally intensive tasks.
+The project uses three microcontrollers (ESP32-S3 Brain, Cytron Motion 2350 Pro, ESP32-S3 AI Camera) and an external Windows PC to distribute real-time hardware control and computationally intensive tasks. The Windows PC is the only supported host for Mission Control, SLAM and the vision client.
 
 ## Features
 
@@ -18,13 +18,16 @@ The project uses two embedded controllers and an external Windows PC to distribu
 
 ## System Architecture
 
-The system consists of three main computing units:
+![System architecture](Flowcharts/system_architecture.drawio.svg)
+
+The system consists of four computing units:
 
 | Controller | Responsibilities |
 |---|---|
 | ESP32-S3 Brain | Sensor acquisition, LiDAR processing, obstacle evaluation, safety and communication |
 | Motion 2350 Pro (RP2350) | Motor control, encoder processing, PID and arm actuation |
-| External Windows PC | OpenCV, YOLO object detection and SLAM |
+| ESP32-S3 AI Camera | JPEG capture and MJPEG streaming over HTTP |
+| External Windows PC | Mission Control (SLAM, navigation, dashboard), OpenCV and YOLO object detection |
 
 The ESP32-S3 Brain communicates with the Motion 2350 Pro through UART. The Windows PC communicates with the robot over Wi-Fi using UDP, while camera images are transmitted separately through HTTP streaming.
 
@@ -121,6 +124,7 @@ Wi-Fi credentials are configured locally in `lib/RobotSecrets/RobotSecrets.h`, w
 
 - C++ and Arduino Framework
 - PlatformIO
+- C++17 and CMake (Windows PC Mission Control)
 - Python
 - PyTorch
 - Ultralytics YOLO
@@ -133,16 +137,19 @@ Wi-Fi credentials are configured locally in `lib/RobotSecrets/RobotSecrets.h`, w
 
 ```text
 Multi-functional-robot-car/
-├── lib/
 ├── src/
-│   ├── ESP32_Brain/
-│   ├── ESP32_Camera/
-│   └── Motion2350_Driver/
-├── python_vision/
+│   ├── ESP32_Brain/          ESP32-S3 Brain firmware
+│   ├── ESP32_Camera/         ESP32-S3 AI Camera firmware
+│   └── Motion2350_Driver/    Motion 2350 Pro (RP2350) firmware
+├── lib/                      PlatformIO libraries shared by the firmware targets
+├── test/                     PlatformIO native unit tests (pio test -e native)
+├── pc-controller/            Windows C++17 Mission Control (SLAM, navigation, REST API)
+├── python_vision/            YOLO11n paper detection client
 ├── hardware/
 │   └── CAD/
-│       └── STL/
-├── flowcharts/
+│       └── STL/              3D-printable parts
+├── Flowcharts/               draw.io SVG diagrams
+├── DRIVETRAIN_GUIDE.md       Drive train and UART protocol notes
 ├── platformio.ini
 └── README.md
 ```
@@ -178,7 +185,21 @@ Upload camera firmware:
 pio run -e esp32s3_camera -t upload
 ```
 
-The Windows PC requires Python, OpenCV, Ultralytics, the appropriate PyTorch installation and access to the trained `best.pt` model.
+Run the firmware unit tests on the development machine:
+
+```bash
+pio test -e native
+```
+
+Build and test PC Mission Control on the Windows PC (CMake and a C++17 compiler, e.g. Visual Studio 2022; see [`pc-controller/README.md`](pc-controller/README.md) for the run options):
+
+```bash
+cmake -S pc-controller -B pc-controller/build
+cmake --build pc-controller/build --config Release
+ctest --test-dir pc-controller/build -C Release
+```
+
+The vision client needs Python, PyTorch, Ultralytics, OpenCV and the trained `best.pt` model; see [`python_vision/README.md`](python_vision/README.md).
 
 ## Development Status
 
@@ -203,7 +224,6 @@ The Windows PC requires Python, OpenCV, Ultralytics, the appropriate PyTorch ins
 ## Future Improvements
 
 - Improve camera streaming and real-time detection performance.
-- Complete Windows PC and SLAM integration.
 - Improve object localization using camera and LiDAR data.
 - Develop more advanced autonomous navigation.
 - Complete robotic arm integration and autonomous pick-and-place.
