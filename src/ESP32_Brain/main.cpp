@@ -215,7 +215,9 @@ enum RobotMode : uint8_t
 static RobotMode currentMode = MODE_STOPPED;
 static NetCommandPacket activeCmd{};
 static unsigned long lastCmdMs = 0;
-static constexpr unsigned long REMOTE_WATCHDOG_MS = 900;
+// The PC sends DRIVE packets at 40 Hz (25 ms). 250 ms tolerates about 10 lost packets
+// and stays below the Motion 2350 UART watchdog (350 ms), so the Brain stops first.
+static constexpr unsigned long REMOTE_WATCHDOG_MS = 250;
 
 static uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
 static uint8_t pendingArmAction = 0;
