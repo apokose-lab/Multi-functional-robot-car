@@ -27,6 +27,8 @@ endif()
 
 # Shared UDP wire format (NetProtocol.h); host-compilable, no Arduino headers.
 target_include_directories(robot_cleaner_pc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../lib/RobotProtocol")
+# Directional safety rules shared with the Brain (ObstacleAvoidance.h).
+target_include_directories(robot_cleaner_pc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../lib/Safety")
 # Shared robot dimensions and safety distances (RobotConstants.h).
 target_include_directories(robot_cleaner_pc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../lib/RobotConstants")
 

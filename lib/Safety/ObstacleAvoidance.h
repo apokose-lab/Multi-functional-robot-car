@@ -1,5 +1,8 @@
 #pragma once
 
+// Directional obstacle-safety rules shared by the ESP32-S3 Brain and the PC simulator/tests.
+// Host-compilable; depends on LidarSectors.h (lib/LIDAR-C1) and RobotConstants.h.
+
 #include "LidarSectors.h"
 #include "RobotConstants.h"
 #include <algorithm>

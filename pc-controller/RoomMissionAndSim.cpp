@@ -1,11 +1,5 @@
 #include "RoomMissionAndSim.h"
-#if __has_include("ObstacleAvoidance.h")
-#include "ObstacleAvoidance.h"
-#elif __has_include("../lib/LIDAR-C1/ObstacleAvoidance.h")
-#include "../lib/LIDAR-C1/ObstacleAvoidance.h"
-#else
-#include "../firmware/lib/LIDAR-C1/ObstacleAvoidance.h"
-#endif
+#include "ObstacleAvoidance.h" // lib/Safety, include path set in CMakeLists.txt
 
 #include <algorithm>
 #include <cmath>

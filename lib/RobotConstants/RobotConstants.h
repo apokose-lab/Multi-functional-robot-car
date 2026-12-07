@@ -25,7 +25,7 @@ constexpr float ARM_REACH_MAX_CM = 21.0f;
 // Wheel RPM that corresponds to a full-scale (255) drive command in the PID modes.
 constexpr float WHEEL_MAX_RPM = 110.0f;
 
-// Directional safety (lib/LIDAR-C1/ObstacleAvoidance.h). Clearances are measured from the chassis edge.
+// Directional safety (lib/Safety/ObstacleAvoidance.h). Clearances are measured from the chassis edge.
 constexpr float SAFETY_FRONT_STOP_MM           = 220.0f;
 constexpr float SAFETY_BACK_STOP_MM            = 180.0f;
 constexpr float SAFETY_SIDE_STOP_MM            = 190.0f;

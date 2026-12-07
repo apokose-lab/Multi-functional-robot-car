@@ -69,7 +69,7 @@ struct NetTelemetryPacket
     uint8_t  robotState = 0;
     uint32_t seqAck = 0;
     uint32_t uptimeMs = 0;
-    uint8_t  safetyFlags = 0; // SafetyBlockBits (lib/LIDAR-C1/ObstacleAvoidance.h)
+    uint8_t  safetyFlags = 0; // SafetyBlockBits (lib/Safety/ObstacleAvoidance.h)
     uint8_t  pidMode = 0;
     uint8_t  driverAlive = 0;
     int8_t   wifiRssi = 0;
