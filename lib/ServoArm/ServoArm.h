@@ -136,6 +136,13 @@ public:
      */
     bool cmdDrop(float distanceFromSensorCm, float heightGroundCm = -1.0f);
 
+    /**
+     * @brief Bench calibration: move to the IK pose for a target and stay there (no grasp,
+     *        no fold). Same approach as PICK (hover, J2, J3, lower J1); gripper unchanged.
+     *        Final state on completion: ArmState::DEPLOYED.
+     */
+    bool cmdMoveToTarget(float distanceFromSensorCm, float heightGroundCm = -1.0f);
+
     /** @brief Unfold bottom-up (J1 -> J2 -> J3) to READY pose (90, 90, 90). */
     void cmdReady();
 

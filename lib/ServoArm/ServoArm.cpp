@@ -489,6 +489,36 @@ bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm)
     return true;
 }
 
+bool ServoArm::cmdMoveToTarget(float distanceFromSensorCm, float heightGroundCm)
+{
+    if (state_ == ArmState::BUSY)
+    {
+        lastError_ = ArmError::BUSY_REJECTED;
+        return false;
+    }
+
+    const ArmIKSolution sol = solveIK(distanceFromSensorCm, heightGroundCm);
+    if (!sol.reachable)
+    {
+        lastError_ = ArmError::IK_UNREACHABLE;
+        return false;
+    }
+
+    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg, joints_[0].minAngle, joints_[0].maxAngle);
+
+    resetMotionQueue();
+    enqueueMove(0, j1Hover, false);
+    enqueueMove(1, sol.j2Deg, false);
+    enqueueMove(2, sol.j3Deg, false);
+    enqueueMove(0, sol.j1Deg, false);
+
+    postTaskState_ = ArmState::DEPLOYED;
+    state_         = ArmState::BUSY;
+    hasActiveTask_ = true;
+    lastError_     = ArmError::NONE;
+    return true;
+}
+
 bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm)
 {
     if (state_ == ArmState::BUSY)

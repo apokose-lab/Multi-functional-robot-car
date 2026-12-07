@@ -115,6 +115,65 @@ static void test_default_height_is_used_when_height_is_not_positive()
     TEST_ASSERT_EQUAL_FLOAT(b.j3Deg, a.j3Deg);
 }
 
+// forwardTip() must invert solve(): the tip lands on the requested target.
+static void test_forward_kinematics_inverts_the_solver()
+{
+    for (float d = 8.0f; d <= 19.0f; d += 1.0f)
+    {
+        const ArmIKSolution sol = ArmKinematics::solve(kConfig, kLimits, d, kTableHeightCm);
+        TEST_ASSERT_TRUE(sol.reachable);
+        const ArmTipPosition tip = ArmKinematics::forwardTip(kConfig, sol.j1Deg, sol.j2Deg, sol.j3Deg,
+                                                             kConfig.xOffsetCm, 0.0f, 0.0f, 0.0f);
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, d, tip.distanceFromSensorCm);
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, kTableHeightCm, tip.heightGroundCm);
+    }
+}
+
+// Bench procedure in simulation: ikgo 10/12/14/16/18 with today's (uncalibrated) config on an
+// arm whose true offsets are known; armcal must recover them from the measured tip positions.
+static void test_calibration_fit_recovers_known_offsets()
+{
+    const float trueX  = kConfig.xOffsetCm + 1.2f;
+    const float trueJ1 = 3.0f;
+    const float trueJ2 = -4.0f;
+    const float trueJ3 = 2.5f;
+
+    ArmCalibSample samples[5];
+    int            n = 0;
+    for (float d = 10.0f; d <= 18.0f; d += 2.0f)
+    {
+        const ArmIKSolution  sol = ArmKinematics::solve(kConfig, kLimits, d, -1.0f);
+        const ArmTipPosition tip =
+            ArmKinematics::forwardTip(kConfig, sol.j1Deg, sol.j2Deg, sol.j3Deg, trueX, trueJ1, trueJ2, trueJ3);
+        samples[n++] = {sol.j1Deg, sol.j2Deg, sol.j3Deg, tip.distanceFromSensorCm, tip.heightGroundCm};
+    }
+    const ArmCalibFit fit = ArmKinematics::fitCalibration(kConfig, samples, n);
+    TEST_ASSERT_TRUE(fit.ok);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, trueX, fit.xOffsetCm);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, trueJ1, fit.j1OffsetDeg);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, trueJ2, fit.j2OffsetDeg);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, trueJ3, fit.j3OffsetDeg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, fit.rmsErrorCm);
+
+    // With the fitted values in the config, ikgo puts the real tip on the target.
+    ArmGeometryConfig calibrated = kConfig;
+    calibrated.xOffsetCm         = fit.xOffsetCm;
+    calibrated.j1OffsetDeg       = fit.j1OffsetDeg;
+    calibrated.j2OffsetDeg       = fit.j2OffsetDeg;
+    calibrated.j3OffsetDeg       = fit.j3OffsetDeg;
+    const ArmIKSolution  sol     = ArmKinematics::solve(calibrated, kLimits, 14.0f, -1.0f);
+    const ArmTipPosition tip =
+        ArmKinematics::forwardTip(kConfig, sol.j1Deg, sol.j2Deg, sol.j3Deg, trueX, trueJ1, trueJ2, trueJ3);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 14.0f, tip.distanceFromSensorCm);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, kConfig.defaultPickHeightCm, tip.heightGroundCm);
+}
+
+static void test_calibration_fit_needs_three_samples()
+{
+    const ArmCalibSample samples[2] = {{100, 90, 120, 10, 3}, {120, 60, 130, 14, 3}};
+    TEST_ASSERT_FALSE(ArmKinematics::fitCalibration(kConfig, samples, 2).ok);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -125,5 +184,8 @@ int main()
     RUN_TEST(test_stand_off_is_derived_from_the_pick_target);
     RUN_TEST(test_pick_range_check_is_inclusive_and_rejects_outside);
     RUN_TEST(test_default_height_is_used_when_height_is_not_positive);
+    RUN_TEST(test_forward_kinematics_inverts_the_solver);
+    RUN_TEST(test_calibration_fit_recovers_known_offsets);
+    RUN_TEST(test_calibration_fit_needs_three_samples);
     return UNITY_END();
 }

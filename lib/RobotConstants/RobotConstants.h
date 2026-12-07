@@ -38,6 +38,11 @@ constexpr float ARM_BASE_HEIGHT_CM = 7.2f; // floor -> J1 axis
 // Horizontal J1 axis -> front US sensor face; J1 is behind the sensor, so
 // x_from_J1 = distanceFromSensorCm + ARM_X_OFFSET_FROM_US_CM.
 constexpr float ARM_X_OFFSET_FROM_US_CM = 5.0f;
+// Servo zero errors, added to the IK servo angles. Fitted on the bench with the Motion
+// console (ikgo / armcal, see README "Arm calibration"); 0 until measured.
+constexpr float ARM_J1_OFFSET_DEG = 0.0f;
+constexpr float ARM_J2_OFFSET_DEG = 0.0f;
+constexpr float ARM_J3_OFFSET_DEG = 0.0f;
 // J1 axis from the robot centreline, +right. Not measured; the code assumes the
 // arm is on the centreline.
 constexpr float ARM_LATERAL_OFFSET_CM = 0.0f;

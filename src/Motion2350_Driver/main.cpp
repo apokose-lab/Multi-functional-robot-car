@@ -53,9 +53,101 @@ static const char* armStateName(ArmState s)
 /**
  * @brief Optional non-blocking USB Serial command console for standalone bench testing
  *        when the Motion 2350 Pro is connected directly to a PC over USB.
- *        Commands: pick <dist> [h], drop <dist> [h], ik <dist> [h], ready, park,
- *                  open, close, stop, off, pos, encraw, <1..4>:<angle>
+ *        Commands: pick <dist> [h], drop <dist> [h], ik <dist> [h] (print only),
+ *                  ikgo <dist> [h] (move to the IK pose and stay), armcal <dist_cmd> <dist_meas> <h_meas>,
+ *                  armcal reset, ready, park, open, close, stop, off, pos, encraw, <1..4>:<angle>
  */
+
+// Bench arm calibration (armcal): samples collected since boot or "armcal reset".
+static constexpr int ARM_CALIB_MIN_SAMPLES = 5; // the fit is printed from this many samples on
+static constexpr int ARM_CALIB_MAX_SAMPLES = 10;
+static ArmCalibSample armCalibSamples[ARM_CALIB_MAX_SAMPLES];
+static int            armCalibCount       = 0;
+static float          lastIkgoHeightCm    = -1.0f; // height argument of the last ikgo (<= 0: default height)
+
+/** @brief Splits "<a> [b]" into two floats; b stays unchanged when absent. */
+static void parseTwoFloats(String args, float& a, float& b)
+{
+    args.trim();
+    const int sp = args.indexOf(' ');
+    if (sp == -1)
+    {
+        a = args.toFloat();
+        return;
+    }
+    a = args.substring(0, sp).toFloat();
+    b = args.substring(sp + 1).toFloat();
+}
+
+static void printArmCalibFit()
+{
+    const ArmCalibFit fit = ArmKinematics::fitCalibration(arm.config(), armCalibSamples, armCalibCount);
+    if (!fit.ok)
+    {
+        Serial.println("[ARMCAL] Fit failed (samples too similar?)");
+        return;
+    }
+    Serial.print("[ARMCAL] Fit over ");
+    Serial.print(armCalibCount);
+    Serial.print(" samples: rms=");
+    Serial.print(fit.rmsErrorCm, 2);
+    Serial.println(" cm. Copy into lib/RobotConstants/RobotConstants.h:");
+    Serial.print("  ARM_X_OFFSET_FROM_US_CM = ");
+    Serial.println(fit.xOffsetCm, 2);
+    Serial.print("  ARM_J1_OFFSET_DEG       = ");
+    Serial.println(fit.j1OffsetDeg, 2);
+    Serial.print("  ARM_J2_OFFSET_DEG       = ");
+    Serial.println(fit.j2OffsetDeg, 2);
+    Serial.print("  ARM_J3_OFFSET_DEG       = ");
+    Serial.println(fit.j3OffsetDeg, 2);
+}
+
+/** @brief armcal <dist_cmd> <dist_meas> <h_meas>: the angles of ikgo <dist_cmd> plus the measured tip. */
+static void handleArmCalCommand(String args)
+{
+    args.trim();
+    if (args == "reset")
+    {
+        armCalibCount = 0;
+        Serial.println("[ARMCAL] Samples cleared");
+        return;
+    }
+    const int sp1 = args.indexOf(' ');
+    const int sp2 = (sp1 == -1) ? -1 : args.indexOf(' ', sp1 + 1);
+    if (sp2 == -1)
+    {
+        Serial.println("[ARMCAL] Usage: armcal <dist_cmd> <dist_meas> <h_meas> | armcal reset");
+        return;
+    }
+    const float distCmd  = args.substring(0, sp1).toFloat();
+    const float distMeas = args.substring(sp1 + 1, sp2).toFloat();
+    const float hMeas    = args.substring(sp2 + 1).toFloat();
+
+    // Same solve as the preceding "ikgo <dist_cmd>" (same config and height argument).
+    const ArmIKSolution sol = arm.solveIK(distCmd, lastIkgoHeightCm);
+    if (!sol.reachable)
+    {
+        Serial.println("[ARMCAL] dist_cmd is unreachable; sample ignored");
+        return;
+    }
+    if (armCalibCount >= ARM_CALIB_MAX_SAMPLES)
+    {
+        Serial.println("[ARMCAL] Sample buffer full; 'armcal reset' to start over");
+        return;
+    }
+    armCalibSamples[armCalibCount++] = {sol.j1Deg, sol.j2Deg, sol.j3Deg, distMeas, hMeas};
+    Serial.print("[ARMCAL] Sample ");
+    Serial.print(armCalibCount);
+    Serial.print(": cmd ");
+    Serial.print(distCmd, 1);
+    Serial.print(" cm -> measured ");
+    Serial.print(distMeas, 1);
+    Serial.print(" cm, h ");
+    Serial.print(hMeas, 1);
+    Serial.println(" cm");
+    if (armCalibCount >= ARM_CALIB_MIN_SAMPLES) printArmCalibFit();
+}
+
 static void handleUsbDebugCommands()
 {
     static char    lineBuf[64];
@@ -125,25 +217,20 @@ static void handleUsbDebugCommands()
                 }
                 Serial.println();
             }
-            else if (input.startsWith("pick ") || input.startsWith("drop ") || input.startsWith("ik "))
+            else if (input.startsWith("armcal "))
+            {
+                handleArmCalCommand(input.substring(7));
+            }
+            else if (input.startsWith("pick ") || input.startsWith("drop ") || input.startsWith("ik ") ||
+                     input.startsWith("ikgo "))
             {
                 const bool isPick = input.startsWith("pick ");
                 const bool isDrop = input.startsWith("drop ");
-                String     args   = input.substring(input.indexOf(' ') + 1);
-                args.trim();
+                const bool isGo   = input.startsWith("ikgo ");
 
-                float     distCm   = 0.0f;
-                float     heightCm = -1.0f;
-                const int sp       = args.indexOf(' ');
-                if (sp == -1)
-                {
-                    distCm = args.toFloat();
-                }
-                else
-                {
-                    distCm   = args.substring(0, sp).toFloat();
-                    heightCm = args.substring(sp + 1).toFloat();
-                }
+                float distCm   = 0.0f;
+                float heightCm = -1.0f;
+                parseTwoFloats(input.substring(input.indexOf(' ') + 1), distCm, heightCm);
 
                 const ArmIKSolution sol = arm.solveIK(distCm, heightCm);
                 if (!sol.reachable)
@@ -175,6 +262,18 @@ static void handleUsbDebugCommands()
                     {
                         arm.cmdDrop(distCm, heightCm);
                         Serial.println("[ARM] DROP started");
+                    }
+                    else if (isGo)
+                    {
+                        if (arm.cmdMoveToTarget(distCm, heightCm))
+                        {
+                            lastIkgoHeightCm = heightCm;
+                            Serial.println("[ARM] IKGO started; measure the tip, then armcal <dist> <meas> <h>");
+                        }
+                        else
+                        {
+                            Serial.println("[ARM] IKGO rejected (arm busy)");
+                        }
                     }
                 }
             }

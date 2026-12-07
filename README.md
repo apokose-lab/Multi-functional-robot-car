@@ -169,6 +169,21 @@ The robot includes a 4-DOF servo-based robotic arm designed for basic object man
 
 The intended workflow is to detect an object, estimate its position, align the robot and perform an arm action. Full autonomous pick-and-place integration is still under development.
 
+### Arm calibration
+
+The arm's inverse kinematics uses the geometry in `lib/RobotConstants/RobotConstants.h`. Two of its values cannot be measured accurately with a ruler: the horizontal distance from J1 to the front ultrasonic face (`ARM_X_OFFSET_FROM_US_CM`) and the servo zero errors (`ARM_J1/J2/J3_OFFSET_DEG`). They are fitted from bench measurements with the Motion 2350 USB console (115200 baud):
+
+1. Put the robot on a flat floor or bench with the Motion 2350 Pro connected over USB. Mark the front ultrasonic sensor face on the floor.
+2. For each of `10`, `12`, `14`, `16`, `18`:
+   1. Send `ikgo <d>`, e.g. `ikgo 10`. The arm moves to the IK pose for a target `d` cm in front of the sensor at the default pick height and stays there.
+   2. Measure where the gripper's grasp centre is: forward distance from the sensor face (cm) and height above the floor (cm).
+   3. Send `armcal <d> <measured_distance> <measured_height>`, e.g. `armcal 10 10.8 2.4`.
+3. From the fifth sample on, the console prints the fitted `ARM_X_OFFSET_FROM_US_CM` and `ARM_J1/J2/J3_OFFSET_DEG` and the RMS tip error after the fit. An RMS error above about 0.5 cm usually means a misread measurement; `armcal reset` starts over.
+4. Copy the four values into `RobotConstants.h`, rebuild and reflash the Motion 2350 Pro (`pio run -e motion2350_pro -t upload`).
+5. Check with `ikgo 14`: the grasp centre should be 14 cm in front of the sensor at the pick height.
+
+The fit assumes the link lengths (`ARM_L1/L2/L3_CM`) and the J1 height (`ARM_BASE_HEIGHT_CM`) are correct. `ik <d> [h]` prints the solved angles without moving.
+
 ## Communication
 
 | Connection | Protocol | Purpose |

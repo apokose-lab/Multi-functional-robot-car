@@ -39,9 +39,9 @@ struct ArmGeometryConfig
     float minJointClearanceCm  = 1.5f;  // Minimum allowed height of J2/J3 joints above ground during IK
 
     // Mechanical fine-tuning angle offsets (degrees added to IK-solved servo angles)
-    float j1OffsetDeg = 0.0f;
-    float j2OffsetDeg = 0.0f;
-    float j3OffsetDeg = 0.0f;
+    float j1OffsetDeg = RobotConstants::ARM_J1_OFFSET_DEG;
+    float j2OffsetDeg = RobotConstants::ARM_J2_OFFSET_DEG;
+    float j3OffsetDeg = RobotConstants::ARM_J3_OFFSET_DEG;
 
     // Carry (rest-while-holding) pose after PICK completes (matches PARK so J1..J3 auto-release)
     float carryJ1Deg = 40.0f;
@@ -75,6 +75,41 @@ struct ArmIKSolution
     float usedPhiDeg = -60.0f; // Actual gripper pitch angle (CCW from +X horizontal)
     float targetXCm  = 0.0f;   // Resolved horizontal distance from J1 pivot (cm)
     float targetZCm  = 0.0f;   // Resolved height above floor (cm)
+};
+
+/**
+ * @brief Gripper tip position predicted by forwardTip() (cm, from the front US face and the floor).
+ */
+struct ArmTipPosition
+{
+    float distanceFromSensorCm = 0.0f;
+    float heightGroundCm       = 0.0f;
+};
+
+/**
+ * @brief One bench measurement for the arm calibration fit: the servo angles that were
+ *        commanded and where the gripper tip actually was.
+ */
+struct ArmCalibSample
+{
+    float j1CmdDeg;
+    float j2CmdDeg;
+    float j3CmdDeg;
+    float measuredDistanceCm; // from the front US face, forward
+    float measuredHeightCm;   // above the floor
+};
+
+/**
+ * @brief Result of fitCalibration(): values to copy into ArmGeometryConfig.
+ */
+struct ArmCalibFit
+{
+    bool  ok          = false;
+    float xOffsetCm   = 0.0f;
+    float j1OffsetDeg = 0.0f;
+    float j2OffsetDeg = 0.0f;
+    float j3OffsetDeg = 0.0f;
+    float rmsErrorCm  = 0.0f; // RMS tip error over all samples after the fit
 };
 
 /**
@@ -258,5 +293,140 @@ inline ArmReachRange reachableRange(const ArmGeometryConfig& config, const ArmJo
     }
     range.contiguous = range.contiguous && range.any;
     return range;
+}
+
+/**
+ * @brief Forward kinematics, the inverse of solveForPitch(): where the gripper tip is for
+ *        given servo angles, when the servos really sit at (command - offset). Link lengths
+ *        and zBaseCm come from config; the offsets are passed in so the fit can vary them.
+ */
+inline ArmTipPosition forwardTip(const ArmGeometryConfig& config, float j1CmdDeg, float j2CmdDeg, float j3CmdDeg,
+                                 float xOffsetCm, float j1OffsetDeg, float j2OffsetDeg, float j3OffsetDeg)
+{
+    const double s1      = static_cast<double>(j1CmdDeg) - j1OffsetDeg;
+    const double s2      = static_cast<double>(j2CmdDeg) - j2OffsetDeg;
+    const double s3      = static_cast<double>(j3CmdDeg) - j3OffsetDeg;
+    const double theta1  = (180.0 - s1) * kDegToRad;
+    const double theta12 = theta1 - s2 * kDegToRad;
+    const double phi     = theta12 + (90.0 - s3) * kDegToRad;
+
+    const double xTip = config.l1Cm * cos(theta1) + config.l2Cm * cos(theta12) + config.l3Cm * cos(phi);
+    const double zRel = config.l1Cm * sin(theta1) + config.l2Cm * sin(theta12) + config.l3Cm * sin(phi);
+
+    ArmTipPosition tip;
+    tip.distanceFromSensorCm = static_cast<float>(xTip - xOffsetCm);
+    tip.heightGroundCm       = static_cast<float>(zRel + config.zBaseCm);
+    return tip;
+}
+
+/**
+ * @brief Least-squares fit of xOffsetCm and the three joint offsets to bench measurements
+ *        (Gauss-Newton with a numerical Jacobian, started from config's current values).
+ *        Link lengths and zBaseCm are taken as correct. Needs at least 3 samples (6
+ *        equations for 4 unknowns); spread the samples over the pick range so x offset
+ *        and J1 offset can be told apart.
+ */
+inline ArmCalibFit fitCalibration(const ArmGeometryConfig& config, const ArmCalibSample* samples, int count)
+{
+    constexpr int    kParams     = 4;
+    constexpr int    kIterations = 30;
+    constexpr double kStep       = 1e-3;
+    constexpr double kDamping    = 1e-6; // keeps the normal equations solvable when nearly singular
+
+    ArmCalibFit fit;
+    if (samples == nullptr || count < 3) return fit;
+
+    double p[kParams] = {config.xOffsetCm, config.j1OffsetDeg, config.j2OffsetDeg, config.j3OffsetDeg};
+
+    auto residual = [&](const double* q, int i, double& rx, double& rz) {
+        const ArmCalibSample& m   = samples[i];
+        const ArmTipPosition  tip = forwardTip(config, m.j1CmdDeg, m.j2CmdDeg, m.j3CmdDeg, static_cast<float>(q[0]),
+                                               static_cast<float>(q[1]), static_cast<float>(q[2]),
+                                               static_cast<float>(q[3]));
+        rx = static_cast<double>(tip.distanceFromSensorCm) - m.measuredDistanceCm;
+        rz = static_cast<double>(tip.heightGroundCm) - m.measuredHeightCm;
+    };
+
+    for (int iter = 0; iter < kIterations; ++iter)
+    {
+        double jtj[kParams][kParams] = {};
+        double jtr[kParams]          = {};
+        for (int i = 0; i < count; ++i)
+        {
+            double rx0 = 0.0;
+            double rz0 = 0.0;
+            residual(p, i, rx0, rz0);
+            double jx[kParams];
+            double jz[kParams];
+            for (int k = 0; k < kParams; ++k)
+            {
+                double q[kParams] = {p[0], p[1], p[2], p[3]};
+                q[k] += kStep;
+                double rx1 = 0.0;
+                double rz1 = 0.0;
+                residual(q, i, rx1, rz1);
+                jx[k] = (rx1 - rx0) / kStep;
+                jz[k] = (rz1 - rz0) / kStep;
+            }
+            for (int a = 0; a < kParams; ++a)
+            {
+                for (int b = 0; b < kParams; ++b) jtj[a][b] += jx[a] * jx[b] + jz[a] * jz[b];
+                jtr[a] += jx[a] * rx0 + jz[a] * rz0;
+            }
+        }
+
+        // Solve (JtJ + damping) * delta = -Jtr by Gaussian elimination with partial pivoting.
+        double aug[kParams][kParams + 1];
+        for (int a = 0; a < kParams; ++a)
+        {
+            for (int b = 0; b < kParams; ++b) aug[a][b] = jtj[a][b] + ((a == b) ? kDamping : 0.0);
+            aug[a][kParams] = -jtr[a];
+        }
+        for (int col = 0; col < kParams; ++col)
+        {
+            int pivot = col;
+            for (int r = col + 1; r < kParams; ++r)
+            {
+                if (fabs(aug[r][col]) > fabs(aug[pivot][col])) pivot = r;
+            }
+            if (fabs(aug[pivot][col]) < 1e-12) return fit;
+            for (int c = 0; c <= kParams; ++c)
+            {
+                const double t   = aug[col][c];
+                aug[col][c]      = aug[pivot][c];
+                aug[pivot][c]    = t;
+            }
+            for (int r = 0; r < kParams; ++r)
+            {
+                if (r == col) continue;
+                const double f = aug[r][col] / aug[col][col];
+                for (int c = col; c <= kParams; ++c) aug[r][c] -= f * aug[col][c];
+            }
+        }
+        double stepNorm = 0.0;
+        for (int a = 0; a < kParams; ++a)
+        {
+            const double delta = aug[a][kParams] / aug[a][a];
+            p[a] += delta;
+            stepNorm += delta * delta;
+        }
+        if (stepNorm < 1e-10) break;
+    }
+
+    double sumSq = 0.0;
+    for (int i = 0; i < count; ++i)
+    {
+        double rx = 0.0;
+        double rz = 0.0;
+        residual(p, i, rx, rz);
+        sumSq += rx * rx + rz * rz;
+    }
+    fit.ok          = true;
+    fit.xOffsetCm   = static_cast<float>(p[0]);
+    fit.j1OffsetDeg = static_cast<float>(p[1]);
+    fit.j2OffsetDeg = static_cast<float>(p[2]);
+    fit.j3OffsetDeg = static_cast<float>(p[3]);
+    fit.rmsErrorCm  = static_cast<float>(sqrt(sumSq / count));
+    return fit;
 }
 } // namespace ArmKinematics
