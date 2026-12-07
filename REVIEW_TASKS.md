@@ -36,7 +36,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T3.1 Single source of truth for the UDP protocol: move `NetCommandPacket`, `NetTelemetryPacket`, scan chunk structs, flags and the XOR checksum into a host-compilable header in `lib/RobotProtocol/` (no `Arduino.h` in that header). Make `src/ESP32_Brain/FastUdpLink.h` and `pc-controller/UdpAndWebServer.h` use it (add the include path in `pc-controller/CMakeLists.txt`, like `LIDAR-C1`). Add `static_assert` sizes. Also replace the `vx`/`vy` overloading for arm distance/height with named fields only if the human agrees `[ASK]`.
 - [x] T3.2 Add a protocol version byte to the UART packets in `lib/RobotProtocol/RobotProtocol.h` (both boards in the same commit) `[BEHAVIOUR]`.
 - [x] T3.3 Move shared robot constants (chassis 250x200 mm, arm reach 10–21 cm, camera-to-sensor offset 12.5 cm, safety distances 220/180/190/580 mm, max RPM) into one named-constant header in `lib/` used by firmware and PC. Behaviour must not change.
-- [ ] T3.4 Split header-only implementations (one commit per sub-task), then simplify the `lib_ignore` lists in `platformio.ini`:
+- [x] T3.4 Split header-only implementations (one commit per sub-task), then simplify the `lib_ignore` lists in `platformio.ini`:
   - [x] T3.4a Split `WheelControl.h` into `.h` + `.cpp` in the same folder.
   - [x] T3.4b Split `FastUdpLink.h` into `.h` + `.cpp` in the same folder.
   - [x] T3.4c Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`.
