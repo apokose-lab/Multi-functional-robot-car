@@ -94,7 +94,7 @@ inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega,
                                          bool closeApproachMode = false)
 {
     const float cruiseFrontStopMm = std::max(220.0f, c.frontArmOverhangMm + 140.0f);
-    const float frontStopMm = closeApproachMode ? 80.0f : cruiseFrontStopMm;
+    const float frontStopMm = closeApproachMode ? 105.0f : cruiseFrontStopMm;
     const float backStopMm  = 180.0f;
     const float sideStopMm  = closeApproachMode ? 115.0f : 190.0f;
     const float spinStopMm  = 20.0f;

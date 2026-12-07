@@ -1,0 +1,470 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 1120" width="1620" height="1120" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+  <defs>
+    <style>
+      .h1 { font-size: 24px; font-weight: 700; fill: #ffffff; }
+      .h2 { font-size: 13px; fill: #94a3b8; }
+      .node-type { font-size: 10px; font-weight: 700; letter-spacing: 0.5px; }
+      .node-title { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+      .node-sub { font-size: 10.5px; fill: #334155; }
+      .cond-txt { font-size: 11px; font-weight: 600; fill: #7c2d12; }
+      .act-txt { font-size: 11px; font-weight: 600; fill: #064e3b; }
+      .act-sub { font-size: 10px; fill: #1e293b; }
+      .legend-txt { font-size: 11.5px; font-weight: 600; fill: #1e293b; }
+      .edge { stroke: #475569; stroke-width: 1.8; fill: none; }
+      .edge-hi { stroke: #dc2626; stroke-width: 2.0; fill: none; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1620" height="1120" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <rect x="0" y="0" width="1620" height="74" fill="#0f172a"/>
+  <text x="28" y="34" class="h1">Autonomous Robot Behavior Tree (BT) — Hierarchical Decision &amp; Safety Architecture</text>
+  <text x="28" y="56" class="h2">40 Hz PC Mission Control BT (RoomCoverageMission + HolonomicNavigator) Coupled with 50 Hz Embedded Reactive Safety &amp; 4-DOF Arm Subtrees</text>
+
+  <!-- Legend Bar -->
+  <rect x="24" y="88" width="1572" height="40" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <rect x="42" y="98" width="24" height="20" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="54" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">⇒</text>
+  <text x="74" y="112" class="legend-txt">Parallel (All Branches)</text>
+
+  <rect x="235" y="98" width="24" height="20" rx="4" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="247" y="112" text-anchor="middle" font-size="12" font-weight="700" fill="#6d28d9">?</text>
+  <text x="267" y="112" class="legend-txt">Selector / Fallback (Priority L→R)</text>
+
+  <rect x="495" y="98" width="24" height="20" rx="4" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="507" y="112" text-anchor="middle" font-size="12" font-weight="700" fill="#0369a1">→</text>
+  <text x="527" y="112" class="legend-txt">Sequence (All Must Succeed)</text>
+
+  <rect x="725" y="98" width="24" height="20" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="737" y="112" text-anchor="middle" font-size="10" font-weight="700" fill="#c2410c">C</text>
+  <text x="757" y="112" class="legend-txt">Condition / Guard</text>
+
+  <rect x="900" y="98" width="24" height="20" rx="4" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+  <text x="912" y="112" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">A</text>
+  <text x="932" y="112" class="legend-txt">Action Leaf</text>
+
+  <rect x="1038" y="98" width="24" height="20" rx="4" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="1050" y="112" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">!</text>
+  <text x="1070" y="112" class="legend-txt">Hard Safety Override / Hardware Interlock</text>
+
+  <!-- ROOT PARALLEL NODE -->
+  <g filter="url(#sh)">
+    <rect x="610" y="144" width="400" height="52" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2.2"/>
+    <text x="810" y="164" text-anchor="middle" class="node-type" fill="#1d4ed8">⇒ PARALLEL ROOT (CONTINUOUS MULTI-RATE TICK)</text>
+    <text x="810" y="184" text-anchor="middle" class="node-title">Robot Autonomy &amp; Safety Executive</text>
+  </g>
+
+  <!-- Level 1 Connectors from Root -->
+  <path d="M 810 196 L 810 216 L 185 216 L 185 236" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 810 196 L 810 236" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 810 196 L 810 216 L 1420 216 L 1420 236" class="edge-hi" marker-end="url(#arrow-red)"/>
+
+  <!-- BRANCH 1 (LEFT): CONCURRENT PERCEPTION & SLAM -->
+  <g filter="url(#sh)">
+    <rect x="30" y="238" width="310" height="54" rx="9" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.8"/>
+    <text x="185" y="256" text-anchor="middle" class="node-type" fill="#0369a1">⇒ PARALLEL PERCEPTION PIPELINE</text>
+    <text x="185" y="276" text-anchor="middle" class="node-title">Blackboard Sensor Fusion</text>
+  </g>
+  <line x1="185" y1="292" x2="185" y2="318" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="30" y="320" width="310" height="54" rx="7" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+    <text x="42" y="338" class="act-txt">1. LiDAR + Wheel Odometry → FastSlam2D (10 Hz)</text>
+    <text x="42" y="354" class="act-sub">3-stage CSM pose, raycasting, Gaussian likelihood</text>
+    <text x="42" y="368" class="act-sub">Chamfer clearance map &amp; dToF spike rejection</text>
+  </g>
+  <line x1="185" y1="374" x2="185" y2="394" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="30" y="396" width="310" height="54" rx="7" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+    <text x="42" y="414" class="act-txt">2. Ultrasonic Low-Obstacle Fusion (~20 Hz)</text>
+    <text x="42" y="430" class="act-sub">Glass-safe persistent layer (usObstacle ≥ 10)</text>
+    <text x="42" y="444" class="act-sub">2-ping confirmation; never erased by ≥1950mm</text>
+  </g>
+  <line x1="185" y1="450" x2="185" y2="470" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="30" y="472" width="310" height="62" rx="7" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+    <text x="42" y="490" class="act-txt">3. YOLO11n + GroundPlaneCalibrator (25+ FPS)</text>
+    <text x="42" y="506" class="act-sub">POST /api/vision/paper → EMA liveCam (α=0.6)</text>
+    <text x="42" y="520" class="act-sub">Cluster papers (185 mm), ignore Base (≤290 mm)</text>
+  </g>
+  <line x1="185" y1="534" x2="185" y2="554" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="30" y="556" width="310" height="50" rx="7" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+    <text x="42" y="574" class="act-txt">4. Camera Frustum Raycast (65 rays, 64° FoV)</text>
+    <text x="42" y="590" class="act-sub">Mark visible floor [180..1150 mm] as inspected</text>
+  </g>
+
+  <!-- BRANCH 2 (CENTER): MISSION DECISION SELECTOR -->
+  <g filter="url(#sh)">
+    <rect x="595" y="238" width="430" height="54" rx="9" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="810" y="256" text-anchor="middle" class="node-type" fill="#6d28d9">? PRIORITY SELECTOR (PC MISSION CONTROL, 40 Hz)</text>
+    <text x="810" y="276" text-anchor="middle" class="node-title">High-Level Mission &amp; Autonomy Arbitration</text>
+  </g>
+
+  <!-- Priority children connectors -->
+  <path d="M 810 292 L 810 310 L 455 310 L 455 326" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 810 292 L 810 310 L 650 310 L 650 326" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 810 292 L 810 310 L 855 310 L 855 326" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 810 292 L 810 310 L 1110 310 L 1110 326" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- Priority 1: Emergency / Idle / Complete -->
+  <g filter="url(#sh)">
+    <rect x="368" y="328" width="174" height="72" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+    <text x="455" y="346" text-anchor="middle" class="node-type" fill="#c2410c">P1: STOP / IDLE</text>
+    <text x="455" y="363" text-anchor="middle" class="cond-txt">IDLE or COMPLETE</text>
+    <text x="455" y="380" text-anchor="middle" class="node-sub">Send (0,0,0) keep-alive</text>
+    <text x="455" y="393" text-anchor="middle" class="node-sub">Cancel active arm task</text>
+  </g>
+
+  <!-- Priority 2: Operator Override -->
+  <g filter="url(#sh)">
+    <rect x="558" y="328" width="184" height="72" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+    <text x="650" y="346" text-anchor="middle" class="node-type" fill="#c2410c">P2: OPERATOR MODE</text>
+    <text x="650" y="363" text-anchor="middle" class="cond-txt">WASD or CLICK_GOAL</text>
+    <text x="650" y="380" text-anchor="middle" class="node-sub">WASD → direct DriveCmd</text>
+    <text x="650" y="393" text-anchor="middle" class="node-sub">Click → Theta* + Pursuit</text>
+  </g>
+
+  <!-- Priority 3: Standalone Visual Pick Test -->
+  <g filter="url(#sh)">
+    <rect x="758" y="328" width="194" height="72" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6"/>
+    <text x="855" y="346" text-anchor="middle" class="node-type" fill="#0369a1">P3: → VISUAL_PICK_TEST</text>
+    <text x="855" y="363" text-anchor="middle" class="node-title">Camera-Only Pick</text>
+    <text x="855" y="380" text-anchor="middle" class="node-sub">Works before SLAM init</text>
+    <text x="855" y="393" text-anchor="middle" class="node-sub">4-Phase Align → Arm PICK</text>
+  </g>
+
+  <!-- Priority 4: Autonomous Room Cleaning Mission -->
+  <g filter="url(#sh)">
+    <rect x="968" y="328" width="284" height="72" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="1110" y="346" text-anchor="middle" class="node-type" fill="#6d28d9">P4: ? AUTONOMOUS CLEAN ROOM</text>
+    <text x="1110" y="364" text-anchor="middle" class="node-title">One-by-One Paper Cleanup Loop</text>
+    <text x="1110" y="381" text-anchor="middle" class="node-sub">Requires SLAM Initialized</text>
+    <text x="1110" y="394" text-anchor="middle" class="node-sub">Interrupts sweep immediately on paper</text>
+  </g>
+
+  <!-- Sub-branches under Autonomous Clean Room (4 columns) -->
+  <path d="M 1110 400 L 1110 422 L 480 422 L 480 444" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 1110 400 L 1110 422 L 735 422 L 735 444" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 1110 400 L 1110 422 L 990 422 L 990 444" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 1110 400 L 1110 422 L 1190 422 L 1190 444" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- Clean Sub 1: Unload / Return Base -->
+  <g filter="url(#sh)">
+    <rect x="370" y="446" width="220" height="170" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6"/>
+    <rect x="370" y="446" width="220" height="28" rx="8" fill="#e0f2fe"/>
+    <text x="480" y="464" text-anchor="middle" class="node-type" fill="#0369a1">→ A. DELIVER &amp; UNLOAD</text>
+    <text x="382" y="490" class="cond-txt">Cond: RETURNING / UNLOAD</text>
+    <text x="382" y="508" class="act-sub">1. Navigate to Home Base (0,0)</text>
+    <text x="382" y="523" class="act-sub">   If base blocked: probe 150/225mm</text>
+    <text x="382" y="538" class="act-sub">   ring (8 angles) facing center</text>
+    <text x="382" y="556" class="act-sub">2. Arrived (≤45mm, ≤8°):</text>
+    <text x="382" y="571" class="act-sub">   • Holding paper → UDP DROP (16cm)</text>
+    <text x="382" y="586" class="act-sub">   • Done → Mark COLLECTED, resume</text>
+    <text x="382" y="601" class="act-sub">   • No paper → MISSION_COMPLETE</text>
+  </g>
+
+  <!-- Clean Sub 2: Approach & Pick Paper -->
+  <g filter="url(#sh)">
+    <rect x="606" y="446" width="258" height="170" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6"/>
+    <rect x="606" y="446" width="258" height="28" rx="8" fill="#e0f2fe"/>
+    <text x="735" y="464" text-anchor="middle" class="node-type" fill="#0369a1">→ B. APPROACH &amp; PICK PAPER</text>
+    <text x="618" y="490" class="cond-txt">Cond: PENDING/ACTIVE paper</text>
+    <text x="618" y="508" class="act-sub">1. Far (&gt;55cm): Compute 16-angle</text>
+    <text x="618" y="523" class="act-sub">   stand-off (250mm), Theta* nav</text>
+    <text x="618" y="541" class="act-sub">2. Close (liveCam ≤55cm, |y|≤32cm):</text>
+    <text x="618" y="556" class="act-sub">   Switch to 4-Phase Visual Servo!</text>
+    <text x="618" y="574" class="act-sub">3. Locked → WAITING_ARM_PICKUP:</text>
+    <text x="618" y="589" class="act-sub">   Send UDP PICK(distCm ∈ [8..21])</text>
+    <text x="618" y="604" class="act-sub">   OK→Base | Fail×2→SKIPPED</text>
+  </g>
+
+  <!-- Clean Sub 3: Boustrophedon Sweep -->
+  <g filter="url(#sh)">
+    <rect x="880" y="446" width="206" height="170" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6"/>
+    <rect x="880" y="446" width="206" height="28" rx="8" fill="#e0f2fe"/>
+    <text x="983" y="464" text-anchor="middle" class="node-type" fill="#0369a1">→ C. SWEEP ROOM</text>
+    <text x="892" y="490" class="cond-txt">Cond: Uninspected floor</text>
+    <text x="892" y="508" class="act-sub">1. Flood-fill reachable cells</text>
+    <text x="892" y="523" class="act-sub">2. Score vantage poses:</text>
+    <text x="892" y="538" class="act-sub">   +45·gain +18·lane0</text>
+    <text x="892" y="553" class="act-sub">   -0.45·dist -85·|Δyaw|</text>
+    <text x="892" y="571" class="act-sub">3. Verify camera LOS (no '#')</text>
+    <text x="892" y="589" class="act-sub">4. Re-pick target every 3.5s</text>
+    <text x="892" y="604" class="act-sub">   or on arrival / blockage</text>
+  </g>
+
+  <!-- Clean Sub 4: Frontier / Finish -->
+  <g filter="url(#sh)">
+    <rect x="1102" y="446" width="176" height="170" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6"/>
+    <rect x="1102" y="446" width="176" height="28" rx="8" fill="#e0f2fe"/>
+    <text x="1190" y="464" text-anchor="middle" class="node-type" fill="#0369a1">? D. FRONTIER / DONE</text>
+    <text x="1114" y="490" class="cond-txt">Fallback if floor swept</text>
+    <text x="1114" y="508" class="act-sub">1. If frontier cluster</text>
+    <text x="1114" y="523" class="act-sub">   (≥2 '?' neighbors):</text>
+    <text x="1114" y="538" class="act-sub">   Go to nearest frontier</text>
+    <text x="1114" y="556" class="act-sub">2. If cov ≥ 98.5% &amp;</text>
+    <text x="1114" y="571" class="act-sub">   no frontiers left:</text>
+    <text x="1114" y="586" class="act-sub">   cov=100% → Go Home</text>
+    <text x="1114" y="601" class="act-sub">   (RETURNING_TO_BASE)</text>
+  </g>
+
+  <!-- BRANCH 3 (RIGHT): HARD REAL-TIME SAFETY & ACTUATION SUBTREE -->
+  <g filter="url(#sh)">
+    <rect x="1296" y="238" width="296" height="54" rx="9" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="1444" y="256" text-anchor="middle" class="node-type" fill="#b91c1c">! EMBEDDED SAFETY GUARD (50 Hz)</text>
+    <text x="1444" y="276" text-anchor="middle" class="node-title">ESP32-S3 + RP2350 Interlocks</text>
+  </g>
+  <line x1="1444" y1="292" x2="1444" y2="318" class="edge-hi" marker-end="url(#arrow-red)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1296" y="320" width="296" height="82" rx="8" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6"/>
+    <text x="1308" y="338" class="node-type" fill="#b91c1c">GUARD 1: WATCHDOGS &amp; E-STOP</text>
+    <text x="1308" y="355" class="act-sub">• ESP32 Remote UDP timeout &gt; 900 ms → STOP</text>
+    <text x="1308" y="370" class="act-sub">• RP2350 UART timeout &gt; 350 ms → STOP</text>
+    <text x="1308" y="385" class="act-sub">• Arm Task timeout &gt; 35s (ESP) / 38s (PC)</text>
+    <text x="1308" y="398" class="act-sub">• USB Serial 'x'/'d' → Immediate E-STOP</text>
+  </g>
+  <line x1="1444" y1="402" x2="1444" y2="422" class="edge-hi" marker-end="url(#arrow-red)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1296" y="424" width="296" height="90" rx="8" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6"/>
+    <text x="1308" y="442" class="node-type" fill="#b91c1c">GUARD 2: ARM-WHEEL INTERLOCK</text>
+    <text x="1308" y="459" class="act-sub">• RP2350 enforces canDriveWheels():</text>
+    <text x="1308" y="474" class="act-sub">  Allowed ONLY in IDLE or HOLDING</text>
+    <text x="1308" y="489" class="act-sub">• If BUSY or DEPLOYED → Hard motor lock</text>
+    <text x="1308" y="504" class="act-sub">• ESP32 MODE_ARM_ACTION ignores DRIVE</text>
+  </g>
+  <line x1="1444" y1="514" x2="1444" y2="534" class="edge-hi" marker-end="url(#arrow-red)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1296" y="536" width="296" height="106" rx="8" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6"/>
+    <text x="1308" y="554" class="node-type" fill="#b91c1c">GUARD 3: DIRECTIONAL SAFETY</text>
+    <text x="1308" y="571" class="act-sub">• Proximity linear slowdown (front 290..650mm)</text>
+    <text x="1308" y="586" class="act-sub">• Directional axis block (never locks escape!)</text>
+    <text x="1308" y="601" class="act-sub">  Cruise: F≤290, B≤180, L/R≤190, Spin≤20mm</text>
+    <text x="1308" y="616" class="act-sub">  CloseApproach: F≤80, L/R≤115mm</text>
+    <text x="1308" y="631" class="act-sub">• Anti-Deadlock Corner Escape nudge (±65/68)</text>
+  </g>
+  <line x1="1444" y1="642" x2="1444" y2="662" class="edge-hi" marker-end="url(#arrow-red)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1296" y="664" width="296" height="86" rx="8" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6"/>
+    <text x="1308" y="682" class="node-type" fill="#b91c1c">GUARD 4: ANTI-BROWNOUT MOTOR</text>
+    <text x="1308" y="699" class="act-sub">• Slew-rate accel +7.5 / decel -38 PWM/20ms</text>
+    <text x="1308" y="714" class="act-sub">• Mandatory zero-crossing pause on reversal</text>
+    <text x="1308" y="729" class="act-sub">• MAX_SAFE_PWM=185 + dead-encoder fallback</text>
+  </g>
+
+  <!-- DETAILED SUBTREE 1 (BOTTOM LEFT): 4-PHASE VISUAL SERVOING -->
+  <rect x="24" y="652" width="600" height="218" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8"/>
+  <rect x="24" y="652" width="440" height="26" rx="8" fill="#15803d"/>
+  <text x="38" y="670" class="node-type" fill="#ffffff">SUBTREE 1: 4-PHASE CLOSED-LOOP VISUAL SERVOING (computeVisualAlignStep)</text>
+
+  <g filter="url(#sh)">
+    <rect x="40" y="692" width="130" height="162" rx="7" fill="#ffffff" stroke="#16a34a"/>
+    <text x="105" y="710" text-anchor="middle" class="node-title">Phase 1: Coarse</text>
+    <text x="105" y="724" text-anchor="middle" class="node-title">Yaw Rotate</text>
+    <text x="48" y="746" class="cond-txt">If x &gt; 30cm or</text>
+    <text x="48" y="760" class="cond-txt">|y| &gt; 6.5cm:</text>
+    <text x="48" y="780" class="act-sub">ω = -7·y</text>
+    <text x="48" y="795" class="act-sub">Clamp [52..84]</text>
+    <text x="48" y="812" class="act-sub">Hysteresis:</text>
+    <text x="48" y="826" class="act-sub">in ≤2.0, out &gt;3.5</text>
+    <text x="48" y="844" class="act-sub">closeApproach=1</text>
+  </g>
+  <line x1="170" y1="773" x2="186" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="188" y="692" width="132" height="162" rx="7" fill="#ffffff" stroke="#16a34a"/>
+    <text x="254" y="710" text-anchor="middle" class="node-title">Phase 2: Coupled</text>
+    <text x="254" y="724" text-anchor="middle" class="node-title">Range + Strafe</text>
+    <text x="196" y="746" class="cond-txt">If |x - x_tgt|</text>
+    <text x="196" y="760" class="cond-txt">&gt; 1.0 cm:</text>
+    <text x="196" y="780" class="act-sub">vx = 9·(x - 12.5)</text>
+    <text x="196" y="795" class="act-sub">Clamp [52..88]</text>
+    <text x="196" y="812" class="act-sub">If |y| &gt; 0.6 cm:</text>
+    <text x="196" y="826" class="act-sub">vy = -15·y (±68)</text>
+    <text x="196" y="844" class="act-sub">EMA α = 0.60</text>
+  </g>
+  <line x1="320" y1="773" x2="336" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="338" y="692" width="132" height="162" rx="7" fill="#ffffff" stroke="#16a34a"/>
+    <text x="404" y="710" text-anchor="middle" class="node-title">Phase 3: Pure</text>
+    <text x="404" y="724" text-anchor="middle" class="node-title">Center Strafe</text>
+    <text x="346" y="746" class="cond-txt">If |y| &gt; 0.8cm or</text>
+    <text x="346" y="760" class="cond-txt">|y_raw| &gt; 1.1cm:</text>
+    <text x="346" y="780" class="act-sub">vx = 0, ω = 0</text>
+    <text x="346" y="795" class="act-sub">vy = -15·y</text>
+    <text x="346" y="810" class="act-sub">Clamp [56..76]</text>
+    <text x="346" y="828" class="act-sub">Raw guard stops</text>
+    <text x="346" y="842" class="act-sub">EMA lag error</text>
+  </g>
+  <line x1="470" y1="773" x2="486" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="488" y="692" width="122" height="162" rx="7" fill="#dcfce7" stroke="#15803d" stroke-width="1.8"/>
+    <text x="549" y="710" text-anchor="middle" class="node-title">Phase 4: Settle</text>
+    <text x="549" y="724" text-anchor="middle" class="node-title">&amp; Trigger PICK</text>
+    <text x="496" y="746" class="cond-txt">Locked inside</text>
+    <text x="496" y="760" class="cond-txt">±1.0 × ±0.8 cm:</text>
+    <text x="496" y="780" class="act-sub">Hold (0,0,0) for</text>
+    <text x="496" y="795" class="act-sub">0.45 s settle</text>
+    <text x="496" y="813" class="act-sub">Clamp x∈[8..21]</text>
+    <text x="496" y="828" class="act-sub">→ Send UDP</text>
+    <text x="496" y="842" class="act-sub">ARM PICK(x)</text>
+  </g>
+
+  <!-- DETAILED SUBTREE 2 (BOTTOM CENTER): 4-DOF ARM PICK / DROP SEQUENCE -->
+  <rect x="640" y="652" width="638" height="218" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+  <rect x="640" y="652" width="490" height="26" rx="8" fill="#b45309"/>
+  <text x="654" y="670" class="node-type" fill="#ffffff">SUBTREE 2: 4-DOF SERVO ARM SEQUENTIAL PICK/DROP BT (RP2350, 50 Hz)</text>
+
+  <g filter="url(#sh)">
+    <rect x="656" y="692" width="114" height="162" rx="7" fill="#ffffff" stroke="#d97706"/>
+    <text x="713" y="710" text-anchor="middle" class="node-title">1. Solve 2D IK</text>
+    <text x="664" y="732" class="act-sub">x = d_US + 5cm</text>
+    <text x="664" y="747" class="act-sub">z = 4.5cm def</text>
+    <text x="664" y="762" class="act-sub">φ = -60° ±25°</text>
+    <text x="664" y="777" class="act-sub">(5° step search)</text>
+    <text x="664" y="795" class="act-sub">Floor guard:</text>
+    <text x="664" y="810" class="act-sub">z_J2,z_J3≥1.5cm</text>
+    <text x="664" y="828" class="cond-txt">Fail → Beep 900Hz</text>
+    <text x="664" y="842" class="cond-txt">IK_UNREACHABLE</text>
+  </g>
+  <line x1="770" y1="773" x2="784" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="786" y="692" width="120" height="162" rx="7" fill="#ffffff" stroke="#d97706"/>
+    <text x="846" y="710" text-anchor="middle" class="node-title">2. 2-Stage Unfold</text>
+    <text x="794" y="732" class="act-sub">Lock all 4 wheels!</text>
+    <text x="794" y="748" class="act-sub">J4 → 90° (Open)</text>
+    <text x="794" y="763" class="act-sub">J1 → 65° (Cam clr)</text>
+    <text x="794" y="778" class="act-sub">J2 → 85° (LiDAR)</text>
+    <text x="794" y="793" class="act-sub">J1 → ≤95°</text>
+    <text x="794" y="808" class="act-sub">J2 → sol.J2</text>
+    <text x="794" y="823" class="act-sub">J3 → sol.J3</text>
+    <text x="794" y="840" class="act-sub">150ms pause/step</text>
+  </g>
+  <line x1="906" y1="773" x2="920" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="922" y="692" width="112" height="162" rx="7" fill="#ffffff" stroke="#d97706"/>
+    <text x="978" y="710" text-anchor="middle" class="node-title">3. Grasp / Drop</text>
+    <text x="930" y="732" class="act-sub">J1 → sol.J1</text>
+    <text x="930" y="747" class="act-sub">(Quintic S-curve)</text>
+    <text x="930" y="768" class="act-txt">PICK:</text>
+    <text x="930" y="783" class="act-sub">J4 → 30° (Close)</text>
+    <text x="930" y="797" class="act-sub">Hold PWM torque</text>
+    <text x="930" y="818" class="act-txt">DROP:</text>
+    <text x="930" y="833" class="act-sub">J4 → 90° (Open)</text>
+    <text x="930" y="846" class="act-sub">Auto-release 0%</text>
+  </g>
+  <line x1="1034" y1="773" x2="1048" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1050" y="692" width="112" height="162" rx="7" fill="#ffffff" stroke="#d97706"/>
+    <text x="1106" y="710" text-anchor="middle" class="node-title">4. Safe Retract</text>
+    <text x="1058" y="732" class="act-sub">J1 → Hover lift</text>
+    <text x="1058" y="747" class="act-sub">(sol.J1 - 18°)</text>
+    <text x="1058" y="763" class="act-sub">J3 → 40°</text>
+    <text x="1058" y="778" class="act-sub">J2 → 85° (Clear)</text>
+    <text x="1058" y="793" class="act-sub">J1 → 65°</text>
+    <text x="1058" y="808" class="act-sub">J2 → 170° (Park)</text>
+    <text x="1058" y="823" class="act-sub">J1 → 40° (Park)</text>
+    <text x="1058" y="840" class="act-sub">220ms → 0% PWM</text>
+  </g>
+  <line x1="1162" y1="773" x2="1176" y2="773" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1178" y="692" width="88" height="162" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+    <text x="1222" y="710" text-anchor="middle" class="node-title">5. Unlock</text>
+    <text x="1186" y="736" class="act-txt">PICK →</text>
+    <text x="1186" y="751" class="act-sub">HOLDING</text>
+    <text x="1186" y="766" class="act-sub">J1..3 OFF</text>
+    <text x="1186" y="780" class="act-sub">J4 HOLD</text>
+    <text x="1186" y="802" class="act-txt">DROP →</text>
+    <text x="1186" y="817" class="act-sub">IDLE</text>
+    <text x="1186" y="832" class="act-sub">All 5 OFF</text>
+    <text x="1186" y="846" class="act-sub">Unlock car</text>
+  </g>
+
+  <!-- DETAILED SUBTREE 3 (BOTTOM FULL WIDTH): HOLONOMIC NAVIGATOR DECISION FLOW -->
+  <rect x="24" y="888" width="1568" height="206" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+  <rect x="24" y="888" width="560" height="26" rx="8" fill="#1d4ed8"/>
+  <text x="38" y="906" class="node-type" fill="#ffffff">SUBTREE 3: HOLONOMIC NAVIGATOR &amp; ASYMMETRIC ARM-AWARE CONTROL (computeControl)</text>
+
+  <g filter="url(#sh)">
+    <rect x="44" y="928" width="230" height="148" rx="8" fill="#ffffff" stroke="#2563eb"/>
+    <text x="159" y="948" text-anchor="middle" class="node-title">1. Arrival Check</text>
+    <text x="56" y="968" class="cond-txt">If dist ≤ tol (45/32mm):</text>
+    <text x="56" y="986" class="act-sub">• No goalYaw → ARRIVED</text>
+    <text x="56" y="1002" class="act-sub">• |yawErr| ≤ 6°/4.5° → ARRIVED</text>
+    <text x="56" y="1018" class="act-sub">• Else: pure heading align</text>
+    <text x="56" y="1034" class="act-sub">  ω = 150·yawErr (min 68)</text>
+    <text x="56" y="1050" class="act-sub">  vx = 0, vy = 0</text>
+  </g>
+  <line x1="274" y1="1002" x2="296" y2="1002" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="298" y="928" width="275" height="148" rx="8" fill="#ffffff" stroke="#2563eb"/>
+    <text x="435" y="948" text-anchor="middle" class="node-title">2. Any-Angle Theta* Planning</text>
+    <text x="310" y="968" class="act-sub">• 8-connected A* (Octile h, 50mm grid)</text>
+    <text x="310" y="984" class="act-sub">• Clearance ≥ 265mm (135mm close)</text>
+    <text x="310" y="1000" class="act-sub">• Wall-escape: allows clearance-increasing</text>
+    <text x="310" y="1016" class="act-sub">• Bresenham LOS string-pulling</text>
+    <text x="310" y="1032" class="act-sub">• Narrow aisle fallback: T-shaped SAT</text>
+    <text x="310" y="1048" class="act-sub">  straight translation (250×200 + 150mm arm)</text>
+  </g>
+  <line x1="573" y1="1002" x2="595" y2="1002" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="597" y="928" width="305" height="148" rx="8" fill="#ffffff" stroke="#2563eb"/>
+    <text x="749" y="948" text-anchor="middle" class="node-title">3. Arm-Safe Turn &amp; Gradient Escape</text>
+    <text x="609" y="968" class="cond-txt">If dist &gt; 240mm &amp; |yawErr| &gt; 22°:</text>
+    <text x="609" y="986" class="act-sub">• Check sonarBlocksTurn() &amp; armTurnArcClear()</text>
+    <text x="609" y="1002" class="act-sub">  (samples arm mid/tip every 15° of turn arc)</text>
+    <text x="609" y="1018" class="act-sub">• If arm arc blocked or curClear &lt; 185mm:</text>
+    <text x="609" y="1034" class="act-sub">  Translate holonomically along 3×3 clearance</text>
+    <text x="609" y="1050" class="act-sub">  gradient (∇clearance) BEFORE spinning!</text>
+  </g>
+  <line x1="902" y1="1002" x2="924" y2="1002" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="926" y="928" width="290" height="148" rx="8" fill="#ffffff" stroke="#2563eb"/>
+    <text x="1071" y="948" text-anchor="middle" class="node-title">4. Close-Panel SAT Sidestep</text>
+    <text x="938" y="968" class="cond-txt">If curClear &lt; 460mm &amp; forward clips:</text>
+    <text x="938" y="986" class="act-sub">• Test swept T-footprint forward (190mm)</text>
+    <text x="938" y="1002" class="act-sub">• Probe lateral shifts ±75..±400 mm</text>
+    <text x="938" y="1018" class="act-sub">  using Separating Axis Theorem (5 axes)</text>
+    <text x="938" y="1034" class="act-sub">• Strafe sideways at approachSpeedPwm</text>
+    <text x="938" y="1050" class="act-sub">  to clear glass/table corner smoothly</text>
+  </g>
+  <line x1="1216" y1="1002" x2="1238" y2="1002" class="edge" marker-end="url(#arrow)"/>
+
+  <g filter="url(#sh)">
+    <rect x="1240" y="928" width="332" height="148" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.8"/>
+    <text x="1406" y="948" text-anchor="middle" class="node-title">5. Pure-Pursuit Holonomic Drive</text>
+    <text x="1252" y="968" class="act-sub">• Lookahead = 340 mm along Theta* path</text>
+    <text x="1252" y="984" class="act-sub">• Transform target into robot body frame</text>
+    <text x="1252" y="1000" class="act-sub">• Linear deceleration inside 320 mm</text>
+    <text x="1252" y="1016" class="act-sub">• Speed scale: max(0.45, cos(0.7·yawErr))</text>
+    <text x="1252" y="1032" class="act-sub">• Simultaneous (vx, vy, ω = 135·yawErr)</text>
+    <text x="1252" y="1048" class="act-sub">• Static-friction floor prevents stall</text>
+  </g>
+</svg>

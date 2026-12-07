@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 1020" width="1560" height="1020" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13.5px; fill: #475569; }
+      .zone-title { font-size: 14px; font-weight: 700; letter-spacing: 0.6px; }
+      .box-title { font-size: 14.5px; font-weight: 700; fill: #0f172a; }
+      .box-sub { font-size: 11.5px; font-weight: 600; fill: #334155; }
+      .item { font-size: 11.2px; fill: #1e293b; }
+      .mono { font-family: Consolas, 'Courier New', monospace; font-size: 10.5px; fill: #0f172a; }
+      .edge-label { font-size: 11px; font-weight: 700; fill: #0f172a; }
+      .edge-sub { font-size: 10px; fill: #334155; }
+      .badge-txt { font-size: 10px; font-weight: 700; fill: #ffffff; }
+    </style>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+    <filter id="shadow" x="-3%" y="-3%" width="106%" height="108%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.09"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1560" height="1020" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <rect x="0" y="0" width="1560" height="78" fill="#0f172a"/>
+  <text x="32" y="37" font-size="24" font-weight="700" fill="#ffffff">Multi-Functional Autonomous Mecanum Robot — System Architecture</text>
+  <text x="32" y="60" font-size="13" fill="#94a3b8">Distributed 4-Node Computing Platform: Windows PC (SLAM + YOLO11n) ↔ Wi-Fi (192.168.137.0/24) ↔ ESP32-S3 Brain &amp; AI Camera ↔ Cytron Motion 2350 Pro (RP2350)</text>
+
+  <!-- ZONE 1: OFFBOARD WINDOWS PC -->
+  <rect x="24" y="96" width="1512" height="266" rx="14" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+  <rect x="24" y="96" width="590" height="28" rx="10" fill="#2563eb"/>
+  <text x="40" y="115" class="zone-title" fill="#ffffff">OFFBOARD WINDOWS PC — HIGH-LEVEL INTELLIGENCE (192.168.137.1)</text>
+
+  <!-- PC Box 1: Web Dashboard -->
+  <g filter="url(#shadow)">
+    <rect x="44" y="138" width="280" height="206" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+    <rect x="44" y="138" width="280" height="32" rx="10" fill="#dbeafe"/>
+    <text x="58" y="159" class="box-title">Web Mission Dashboard</text>
+    <text x="58" y="186" class="box-sub">Browser UI — http://127.0.0.1:8080</text>
+    <text x="58" y="206" class="item">• Live 2D SLAM Occupancy + Ultrasonic Map</text>
+    <text x="58" y="224" class="item">• Camera Frustum &amp; Coverage % Heatmap</text>
+    <text x="58" y="242" class="item">• Mission Control: Clean / Visual Pick / Base</text>
+    <text x="58" y="260" class="item">• Manual WASD, Click-to-Go &amp; Direct Arm UI</text>
+    <text x="58" y="278" class="item">• Real-time Telemetry: RPM, PWM, US, LiDAR</text>
+    <text x="58" y="296" class="item">• Built-in 60 Hz Virtual Room Simulator</text>
+    <text x="58" y="320" class="mono">pc-controller/DashboardHtml.h</text>
+  </g>
+
+  <!-- PC Box 2: PC Mission Control (C++17) -->
+  <g filter="url(#shadow)">
+    <rect x="396" y="138" width="530" height="206" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="396" y="138" width="530" height="32" rx="10" fill="#bfdbfe"/>
+    <text x="410" y="159" class="box-title">PC Mission Control Server (C++17, 40 Hz Loop)</text>
+    <rect x="836" y="144" width="80" height="20" rx="5" fill="#1d4ed8"/>
+    <text x="849" y="158" class="badge-txt">40 Hz / O3</text>
+
+    <rect x="410" y="180" width="246" height="114" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="420" y="198" class="box-sub">CoreSlamNav (2D FastSLAM + Nav)</text>
+    <text x="420" y="216" class="item">• 360×360 Grid (18m×18m @ 50 mm/cell)</text>
+    <text x="420" y="232" class="item">• 3-Stage Coarse-to-Fine Scan Matching</text>
+    <text x="420" y="248" class="item">• Glass-Safe Ultrasonic Obstacle Fusion</text>
+    <text x="420" y="264" class="item">• 2-Pass Chamfer Distance Transform</text>
+    <text x="420" y="280" class="item">• A* + Any-Angle Theta* + SAT + Pure Pursuit</text>
+
+    <rect x="668" y="180" width="246" height="114" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="678" y="198" class="box-sub">RoomMissionAndSim (Autonomy &amp; BT)</text>
+    <text x="678" y="216" class="item">• 10-Stage Mission FSM / Behavior Tree</text>
+    <text x="678" y="232" class="item">• Frontier + Boustrophedon Coverage</text>
+    <text x="678" y="248" class="item">• 4-Phase Closed-Loop Visual Servoing</text>
+    <text x="678" y="264" class="item">• Paper Deduplication (185 mm radius)</text>
+    <text x="678" y="280" class="item">• Hardware Arm UDP &amp; REST Handshake</text>
+
+    <text x="410" y="316" class="mono">API: GET /api/state | POST /api/control | POST /api/vision/paper | /api/arm/*</text>
+    <text x="410" y="333" class="mono">Winsock2 UDP Client (:8888, 256 KB RX) + Multi-Threaded HTTP Server (:8080)</text>
+  </g>
+
+  <!-- PC Box 3: Python AI Vision -->
+  <g filter="url(#shadow)">
+    <rect x="1088" y="138" width="428" height="206" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+    <rect x="1088" y="138" width="428" height="32" rx="10" fill="#ede9fe"/>
+    <text x="1102" y="159" class="box-title">Python AI Vision (YOLO11n + Calibration)</text>
+    <rect x="1426" y="144" width="78" height="20" rx="5" fill="#6d28d9"/>
+    <text x="1435" y="158" class="badge-txt">CUDA / CPU</text>
+    <text x="1102" y="186" class="box-sub">3-Thread Decoupled Architecture (Zero Frame Backlog)</text>
+    <text x="1102" y="206" class="item">1. camera_reader: Latest-JPEG SOI/EOI decoder (drops stale bursts)</text>
+    <text x="1102" y="224" class="item">2. yolo_worker: Custom YOLO11n (best.pt, 640px, conf ≥ 0.50)</text>
+    <text x="1102" y="242" class="item">   Class: crumpledPaper (mAP@50 = 98.6%, P = 98.3%, R = 97.8%)</text>
+    <text x="1102" y="260" class="item">3. GroundPlaneCalibrator: Homography H + Ridge Poly-2 Warp</text>
+    <text x="1102" y="278" class="item">   11 pts, fit mean = 0.505 cm, LOO CV = 1.292 cm</text>
+    <text x="1102" y="296" class="item">4. mission_poster: Rate-limited HTTP JSON POST (≥ 60 ms)</text>
+    <text x="1102" y="320" class="mono">python_vision/yolo_camera.py + camera_calibration.json</text>
+  </g>
+
+  <!-- Arrows within PC Zone -->
+  <line x1="324" y1="238" x2="393" y2="238" stroke="#2563eb" stroke-width="2.2" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+  <text x="358" y="227" text-anchor="middle" class="edge-label">HTTP/JSON</text>
+  <text x="358" y="254" text-anchor="middle" class="edge-sub">Port 8080</text>
+
+  <line x1="1088" y1="238" x2="929" y2="238" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arr-purple)"/>
+  <text x="1008" y="222" text-anchor="middle" class="edge-label">POST /api/vision/paper</text>
+  <text x="1008" y="254" text-anchor="middle" class="edge-sub">fwd_mm, left_mm, cam_x/y</text>
+
+  <!-- WI-FI NETWORK BANNER -->
+  <rect x="24" y="376" width="1512" height="44" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="8,4"/>
+  <text x="780" y="403" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">WI-FI 2.4 GHz LOCAL HOTSPOT ("Robot-SLAM", Subnet 192.168.137.0/24 — Modem Sleep Disabled for Deterministic Low Latency)</text>
+
+  <!-- Vertical Wi-Fi Arrows -->
+  <!-- PC Mission Control <-> ESP32-S3 Brain (UDP 8888) -->
+  <line x1="590" y1="344" x2="590" y2="454" stroke="#2563eb" stroke-width="2.6" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+  <rect x="335" y="424" width="246" height="32" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="345" y="438" class="edge-label">Binary UDP v2 — Port 8888 (XOR Checksum)</text>
+  <text x="345" y="451" class="edge-sub">Cmd(20B) ↓ | Telemetry(56B @ 25Hz) &amp; ScanChunks ↑</text>
+
+  <!-- ESP32-S3 Camera -> Python Vision (HTTP MJPEG) -->
+  <line x1="1298" y1="458" x2="1298" y2="347" stroke="#7c3aed" stroke-width="2.6" marker-end="url(#arr-purple)"/>
+  <rect x="1040" y="424" width="250" height="32" rx="6" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="1050" y="438" class="edge-label">HTTP MJPEG Stream — TCP Port 80</text>
+  <text x="1050" y="451" class="edge-sub">http://192.168.137.51/stream (VGA 640×480, Q=11)</text>
+
+  <!-- ZONE 2: ONBOARD EMBEDDED CONTROLLERS -->
+  <rect x="24" y="462" width="1512" height="310" rx="14" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+  <rect x="24" y="462" width="585" height="28" rx="10" fill="#059669"/>
+  <text x="40" y="481" class="zone-title" fill="#ffffff">ONBOARD ROBOT ELECTRONICS — 3 EMBEDDED MICROCONTROLLERS</text>
+
+  <!-- Embedded Box 1: ESP32-S3 Brain -->
+  <g filter="url(#shadow)">
+    <rect x="44" y="502" width="590" height="252" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+    <rect x="44" y="502" width="590" height="34" rx="10" fill="#d1fae5"/>
+    <text x="58" y="524" class="box-title">ESP32-S3 Brain (DFRobot FireBeetle 2 — Static IP 192.168.137.50)</text>
+    <rect x="524" y="509" width="98" height="20" rx="5" fill="#047857"/>
+    <text x="533" y="523" class="badge-txt">Sensor + Safety</text>
+
+    <rect x="58" y="546" width="275" height="162" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="68" y="564" class="box-sub">Perception &amp; Wi-Fi Telemetry</text>
+    <text x="68" y="582" class="item">• RPLIDAR C1 UART2 (460800 baud, 8 KB FIFO)</text>
+    <text x="68" y="598" class="item">• O(1) Double-Buffered Scan Chunks (220 pts)</text>
+    <text x="68" y="614" class="item">• Sector Clearances (Front/Back/L/R/Spin/Arm)</text>
+    <text x="68" y="630" class="item">• AsyncUltrasonicArray (GPIO ISR, F-L-F-R)</text>
+    <text x="68" y="646" class="item">  42ms window, Median-3 + Fast-Attack filter</text>
+    <text x="68" y="662" class="item">• Wi-Fi STA + 30s SoftAP Fallback ("RobotCar-V2")</text>
+    <text x="68" y="678" class="item">• 15 dBm Tx cap (anti-brownout RF protection)</text>
+    <text x="68" y="694" class="item">• Onboard Status Buzzer (GPIO 11)</text>
+
+    <rect x="345" y="546" width="275" height="162" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="355" y="564" class="box-sub">Safety Shield &amp; Wheel Control (50 Hz)</text>
+    <text x="355" y="582" class="item">• Directional Safety + Proximity Slowdown</text>
+    <text x="355" y="598" class="item">  Accounts for +150 mm front arm overhang</text>
+    <text x="355" y="614" class="item">• Anti-Deadlock Active Corner Escape</text>
+    <text x="355" y="630" class="item">• SmartWheelController (Mecanum X-IK)</text>
+    <text x="355" y="646" class="item">• Anti-Brownout Slew Ramp + Zero-Cross Pause</text>
+    <text x="355" y="662" class="item">  MAX_SAFE_PWM = 185, 3 PID modes + Auto-Sign</text>
+    <text x="355" y="678" class="item">• 900 ms Remote UDP Watchdog + Local Demo</text>
+    <text x="355" y="694" class="item">• Arm Hook Manager (35 s safety timeout)</text>
+
+    <text x="58" y="730" class="mono">src/ESP32_Brain/{main.cpp, WheelControl.h, FastUdpLink.h, AsyncUltrasonic.*} + lib/LIDAR-C1/*</text>
+    <text x="58" y="745" class="mono">UART1: TX=GPIO43, RX=GPIO44 | UART2(LiDAR): RX=GPIO16, TX=GPIO15 | US: (9,6),(4,5),(8,10)</text>
+  </g>
+
+  <!-- UART Arrow: ESP32-S3 Brain <-> Motion 2350 Pro -->
+  <line x1="634" y1="628" x2="732" y2="628" stroke="#d97706" stroke-width="2.6" marker-start="url(#arr-amber)" marker-end="url(#arr-amber)"/>
+  <rect x="640" y="564" width="88" height="54" rx="6" fill="#fffbeb" stroke="#f59e0b"/>
+  <text x="684" y="580" text-anchor="middle" class="edge-label">UART1</text>
+  <text x="684" y="594" text-anchor="middle" class="edge-sub">115200 8N1</text>
+  <text x="684" y="608" text-anchor="middle" class="edge-sub">GPIO43↔GP17</text>
+  <rect x="638" y="638" width="92" height="54" rx="6" fill="#fffbeb" stroke="#f59e0b"/>
+  <text x="684" y="652" text-anchor="middle" class="edge-sub">Ctrl 13B (50Hz)</text>
+  <text x="684" y="666" text-anchor="middle" class="edge-sub">Arm 13B (event)</text>
+  <text x="684" y="680" text-anchor="middle" class="edge-sub">FB 25B (25Hz)</text>
+
+  <!-- Embedded Box 2: Cytron Motion 2350 Pro -->
+  <g filter="url(#shadow)">
+    <rect x="736" y="502" width="440" height="252" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+    <rect x="736" y="502" width="440" height="34" rx="10" fill="#fef3c7"/>
+    <text x="750" y="524" class="box-title">Cytron Motion 2350 Pro (Raspberry Pi RP2350)</text>
+    <rect x="1072" y="509" width="94" height="20" rx="5" fill="#b45309"/>
+    <text x="1080" y="523" class="badge-txt">Real-Time Slave</text>
+
+    <text x="750" y="556" class="box-sub">DualPacketParser Demux (0xAA55 Ctrl / 0xCC77 Arm)</text>
+    <text x="750" y="576" class="item">• MotorPID (50 Hz): KFF=1.6, KP=1.2, KI=2.2, KD=0.02</text>
+    <text x="750" y="593" class="item">  4× 20 kHz H-Bridge PWM (GP8..15), 680 PPR Quadrature ISR</text>
+    <text x="750" y="610" class="item">  Auto-polarity fix &amp; 12-tick dead-encoder FF fallback</text>
+    <text x="750" y="627" class="item">• ServoArm (50 Hz): Native RP2350 PWM (GP0..4, 1 µs res)</text>
+    <text x="750" y="644" class="item">  2D 3-DOF Analytical IK + Quintic S-Curve + Auto-Release</text>
+    <text x="750" y="661" class="item">  Sequential 1-joint-at-a-time FIFO + 2-Stage LiDAR/Cam Clear</text>
+    <text x="750" y="678" class="item">• Hardware Interlock: Wheels LOCKED when Arm BUSY/DEPLOYED</text>
+    <text x="750" y="695" class="item">• 350 ms UART Safety Watchdog + Buzzer (GP22)</text>
+
+    <text x="750" y="730" class="mono">src/Motion2350_Driver/main.cpp + lib/{MotorPID, ServoArm}</text>
+    <text x="750" y="745" class="mono">UART1: TX=GP16, RX=GP17 | Enc: (28,29),(6,7),(18,19),(26,27)</text>
+  </g>
+
+  <!-- Embedded Box 3: ESP32-S3 AI Camera -->
+  <g filter="url(#shadow)">
+    <rect x="1198" y="502" width="318" height="252" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+    <rect x="1198" y="502" width="318" height="34" rx="10" fill="#ede9fe"/>
+    <text x="1212" y="524" class="box-title">ESP32-S3 AI Camera v1.1 (DFR1154)</text>
+    <text x="1212" y="556" class="box-sub">Static IP: 192.168.137.51 (Independent Node)</text>
+    <text x="1212" y="576" class="item">• OV3660 CMOS Sensor (16 MHz XCLK)</text>
+    <text x="1212" y="593" class="item">• VGA 640×480 JPEG (Quality = 11)</text>
+    <text x="1212" y="610" class="item">• 8 MB OPI PSRAM (3× DMA Framebuffers)</text>
+    <text x="1212" y="627" class="item">• CAMERA_GRAB_LATEST + hmirror Fix</text>
+    <text x="1212" y="644" class="item">• esp_http_server (/ &amp; /stream)</text>
+    <text x="1212" y="661" class="item">• TCP_NODELAY (bypasses Windows 200ms ACK)</text>
+    <text x="1212" y="678" class="item">• Immediate DMA release before TCP TX</text>
+    <text x="1212" y="695" class="item">• Wi-Fi Tx = 17 dBm, 25+ FPS sustained</text>
+    <text x="1212" y="730" class="mono">src/ESP32_Camera/main.cpp</text>
+    <text x="1212" y="745" class="mono">lib/{CameraAI, CameraStream}</text>
+  </g>
+
+  <!-- ZONE 3: SENSORS, ACTUATORS & POWER -->
+  <rect x="24" y="792" width="1512" height="206" rx="14" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+  <rect x="24" y="792" width="575" height="28" rx="10" fill="#334155"/>
+  <text x="40" y="811" class="zone-title" fill="#ffffff">PHYSICAL HARDWARE — SENSORS, ACTUATORS &amp; POWER SYSTEM</text>
+
+  <!-- HW Box 1: RPLIDAR C1 -->
+  <g filter="url(#shadow)">
+    <rect x="44" y="834" width="270" height="146" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+    <text x="58" y="856" class="box-title">RPLIDAR C1 (360° dToF)</text>
+    <text x="58" y="876" class="item">• 600 RPM (~10 Hz), 460800 baud</text>
+    <text x="58" y="894" class="item">• Range: 0.14 – 12.0 m (CW angles)</text>
+    <text x="58" y="912" class="item">• Mounted +30 mm forward of center</text>
+    <text x="58" y="930" class="item">• 5-byte binary scan samples</text>
+    <text x="58" y="948" class="mono">UART2: RX=GPIO16, TX=GPIO15</text>
+    <text x="58" y="966" class="item">Role: 2D SLAM + Long-range safety</text>
+  </g>
+
+  <!-- HW Box 2: 3x HC-SR04 -->
+  <g filter="url(#shadow)">
+    <rect x="334" y="834" width="280" height="146" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+    <text x="348" y="856" class="box-title">3× HC-SR04 Ultrasonic Array</text>
+    <text x="348" y="876" class="item">• Front: TRIG=9, ECHO=6 (inset 5 mm)</text>
+    <text x="348" y="894" class="item">• Left:  TRIG=4, ECHO=5 (inset 8 mm)</text>
+    <text x="348" y="912" class="item">• Right: TRIG=8, ECHO=10 (inset 8 mm)</text>
+    <text x="348" y="930" class="item">• Priority schedule F→L→F→R (~18–20 Hz F)</text>
+    <text x="348" y="948" class="item">• Detects glass &amp; low floor obstacles</text>
+    <text x="348" y="966" class="item">  invisible to top-mounted LiDAR</text>
+  </g>
+
+  <!-- HW Box 3: 4WD Mecanum Drivetrain -->
+  <g filter="url(#shadow)">
+    <rect x="634" y="834" width="310" height="146" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+    <text x="648" y="856" class="box-title">4WD Mecanum Drivetrain (X-Config)</text>
+    <text x="648" y="876" class="item">• 4× DFRobot FIT0450 DC Gear Motors</text>
+    <text x="648" y="894" class="item">• 4× 58 mm Mecanum Wheels (250×200 mm)</text>
+    <text x="648" y="912" class="item">• 4× Hall Quadrature Encoders (680 PPR)</text>
+    <text x="648" y="930" class="item">• Max Speed: ~120 RPM (~364 mm/s)</text>
+    <text x="648" y="948" class="mono">PWM: M1(14,15) M2(13,12) M3(10,11) M4(8,9)</text>
+    <text x="648" y="966" class="item">Role: Holonomic (vx, vy, ω) motion</text>
+  </g>
+
+  <!-- HW Box 4: 4-DOF Robotic Arm -->
+  <g filter="url(#shadow)">
+    <rect x="964" y="834" width="300" height="146" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+    <text x="978" y="856" class="box-title">4-DOF Robotic Arm (5 Servos)</text>
+    <text x="978" y="876" class="item">• J1 Base: 2× SER0049 opposing (GP0, GP1)</text>
+    <text x="978" y="894" class="item">• J2 Elbow: 1× SER0049 (GP2) | L1=9.8cm</text>
+    <text x="978" y="912" class="item">• J3 Wrist: 1× MG90S (GP3) | L2=7.0cm</text>
+    <text x="978" y="930" class="item">• J4 Gripper: 1× MG90S (GP4) | L3=12.0cm</text>
+    <text x="978" y="948" class="item">• Base height z=7.2cm, xOffset=5.0cm</text>
+    <text x="978" y="966" class="item">• Parked overhang: +150 mm ahead of chassis</text>
+  </g>
+
+  <!-- HW Box 5: Power Architecture -->
+  <g filter="url(#shadow)">
+    <rect x="1284" y="834" width="232" height="146" rx="9" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+    <text x="1298" y="856" class="box-title" fill="#991b1b">Power &amp; Anti-Brownout</text>
+    <text x="1298" y="876" class="item">• 2S LiPo / Li-Ion Main Pack</text>
+    <text x="1298" y="894" class="item">• LM2596 Buck Regulator (5V Rail)</text>
+    <text x="1298" y="912" class="item">• Motion 2350 Pro Motor + Servo 5V</text>
+    <text x="1298" y="930" class="item">• Protections in Firmware:</text>
+    <text x="1298" y="948" class="item">  – Soft-start + zero-cross pause</text>
+    <text x="1298" y="966" class="item">  – 1-joint-at-a-time servo queue</text>
+  </g>
+
+  <!-- Hardware Connection Arrows -->
+  <line x1="179" y1="834" x2="179" y2="756" stroke="#059669" stroke-width="2.2" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+  <line x1="474" y1="834" x2="474" y2="756" stroke="#059669" stroke-width="2.2" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+  <line x1="820" y1="834" x2="820" y2="756" stroke="#d97706" stroke-width="2.2" marker-start="url(#arr-amber)" marker-end="url(#arr-amber)"/>
+  <line x1="1080" y1="834" x2="1080" y2="756" stroke="#d97706" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+  <path d="M 1400 834 L 1400 780 L 1160 780 L 1160 756" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-red)"/>
+</svg>
