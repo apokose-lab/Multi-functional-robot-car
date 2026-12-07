@@ -5,6 +5,7 @@
 #include "LidarSectors.h"
 #include "ObstacleAvoidance.h"
 #include "AsyncUltrasonic.h"
+#include <RobotConstants.h>
 #include "WheelControl.h"
 #include "FastUdpLink.h"
 
@@ -43,7 +44,8 @@ AsyncUltrasonicArray ultrasonics(
 // =============================================================================
 // 2. RPLIDAR C1 NON-BLOCKING DRIVER & SECTOR ACCUMULATOR
 // =============================================================================
-constexpr LidarChassisGeometry DEFAULT_CHASSIS{250.0f, 200.0f, 30.0f, 0.0f, 0.0f, 0.0f};
+constexpr LidarChassisGeometry DEFAULT_CHASSIS{RobotConstants::CHASSIS_LENGTH_MM, RobotConstants::CHASSIS_WIDTH_MM,
+                                               30.0f, 0.0f, 0.0f, 0.0f};
 
 enum class LidarPhase : uint8_t { Boot, StopDelay, Health, MotorDelay, Scan, Fault };
 

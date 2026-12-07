@@ -323,7 +323,7 @@ bool FastSlam2D::sonarBlocksTurn(Pose2D pose, double positionToleranceMm) const
 {
     // Strict < 175 mm close-contact corner-sweep guard (cornerRadius 160.1 mm + 15 mm)
     constexpr double halfCell = CELL_MM * 0.5;
-    const double guardRadius = std::hypot(125.0, 100.0) + 15.0 + positionToleranceMm;
+    const double guardRadius = std::hypot(RobotConstants::CHASSIS_LENGTH_MM * 0.5, RobotConstants::CHASSIS_WIDTH_MM * 0.5) + 15.0 + positionToleranceMm;
     const GridCell origin = worldToCell({pose.x, pose.y});
     const int reach = static_cast<int>(std::ceil(guardRadius / CELL_MM)) + 1;
     for (int r = -reach; r <= reach; ++r)
@@ -960,8 +960,8 @@ std::vector<Vec2> HolonomicNavigator::findSmoothPath(
 // Test the footprint swept by a straight Mecanum translation with constant yaw.
 static bool translationFits(const FastSlam2D& slam, Pose2D pose, Vec2 end, bool requireObserved = true)
 {
-    constexpr double halfLength = 125.0 + 15.0;
-    constexpr double halfWidth = 100.0 + 15.0;
+    constexpr double halfLength = RobotConstants::CHASSIS_LENGTH_MM * 0.5 + 15.0;
+    constexpr double halfWidth = RobotConstants::CHASSIS_WIDTH_MM * 0.5 + 15.0;
     constexpr double cell = FastSlam2D::CELL_MM / 2.0;
     const Vec2 f{std::cos(pose.yaw), std::sin(pose.yaw)}, l{-f.y, f.x};
     const Vec2 delta{(end.x - pose.x) * 0.5, (end.y - pose.y) * 0.5};

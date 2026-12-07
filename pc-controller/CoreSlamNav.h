@@ -1,5 +1,7 @@
 #pragma once
 
+#include "RobotConstants.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>

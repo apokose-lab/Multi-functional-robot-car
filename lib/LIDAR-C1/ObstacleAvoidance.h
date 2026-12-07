@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LidarSectors.h"
+#include "RobotConstants.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -39,35 +40,36 @@ inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
 {
     if (closeApproachMode) return;
 
-    // Smooth linear deceleration zone (220..580 mm ahead) so robot slows gently before stopping!
-    if (vx > 0 && c.frontMm > 220.0f && c.frontMm < 580.0f)
+    using namespace RobotConstants;
+    // Linear deceleration zone ahead (stop distance .. slowdown start) so the robot slows before stopping
+    if (vx > 0 && c.frontMm > SAFETY_FRONT_STOP_MM && c.frontMm < SAFETY_FRONT_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.frontMm - 220.0f) / (580.0f - 220.0f);
+        const float ratio = (c.frontMm - SAFETY_FRONT_STOP_MM) / (SAFETY_FRONT_SLOWDOWN_START_MM - SAFETY_FRONT_STOP_MM);
         const int16_t cap = static_cast<int16_t>(50.0f + ratio * 125.0f);
         if (vx > cap) vx = cap;
     }
-    else if (vx < 0 && c.backMm > 180.0f && c.backMm < 420.0f)
+    else if (vx < 0 && c.backMm > SAFETY_BACK_STOP_MM && c.backMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.backMm - 180.0f) / (420.0f - 180.0f);
+        const float ratio = (c.backMm - SAFETY_BACK_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_BACK_STOP_MM);
         const int16_t cap = static_cast<int16_t>(50.0f + ratio * 115.0f);
         if (-vx > cap) vx = -cap;
     }
 
-    // Slow forward speed when grazing close to a low side obstacle (< 180 mm)
-    if (vx > 0 && (c.leftMm < 180.0f || c.rightMm < 180.0f))
+    // Slow forward speed when grazing close to a low side obstacle
+    if (vx > 0 && (c.leftMm < SAFETY_SIDE_GRAZE_MM || c.rightMm < SAFETY_SIDE_GRAZE_MM))
     {
         if (vx > 58) vx = 58;
     }
 
-    if (vy > 0 && c.leftMm > 190.0f && c.leftMm < 420.0f)
+    if (vy > 0 && c.leftMm > SAFETY_SIDE_STOP_MM && c.leftMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.leftMm - 190.0f) / (420.0f - 190.0f);
+        const float ratio = (c.leftMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
         const int16_t cap = static_cast<int16_t>(55.0f + ratio * 115.0f);
         if (vy > cap) vy = cap;
     }
-    else if (vy < 0 && c.rightMm > 190.0f && c.rightMm < 420.0f)
+    else if (vy < 0 && c.rightMm > SAFETY_SIDE_STOP_MM && c.rightMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.rightMm - 190.0f) / (420.0f - 190.0f);
+        const float ratio = (c.rightMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
         const int16_t cap = static_cast<int16_t>(55.0f + ratio * 115.0f);
         if (-vy > cap) vy = -cap;
     }
@@ -77,10 +79,11 @@ inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega,
                                          const DirectionalClearances& c,
                                          bool closeApproachMode = false)
 {
-    const float frontStopMm = closeApproachMode ? 105.0f : 220.0f;
-    const float backStopMm  = 180.0f;
-    const float sideStopMm  = closeApproachMode ? 115.0f : 190.0f;
-    const float spinStopMm  = 20.0f;
+    using namespace RobotConstants;
+    const float frontStopMm = closeApproachMode ? SAFETY_FRONT_STOP_CLOSE_MM : SAFETY_FRONT_STOP_MM;
+    const float backStopMm  = SAFETY_BACK_STOP_MM;
+    const float sideStopMm  = closeApproachMode ? SAFETY_SIDE_STOP_CLOSE_MM : SAFETY_SIDE_STOP_MM;
+    const float spinStopMm  = SAFETY_SPIN_STOP_MM;
 
     uint8_t blocked = SAFETY_CLEAR;
 

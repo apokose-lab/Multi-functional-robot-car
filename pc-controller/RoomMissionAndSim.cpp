@@ -754,7 +754,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
             activeArmTask_.taskId = nextArmTaskId_++;
             activeArmTask_.action = ArmActionType::PICK_UP;
             activeArmTask_.paperId = -1;
-            activeArmTask_.targetForwardMm = (lockedDistCm + 12.5) * 10.0;
+            activeArmTask_.targetForwardMm = (lockedDistCm + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0;
             activeArmTask_.targetLeftMm = 0.0;
             activeArmTask_.targetDistFromUsCm = lockedDistCm;
             armActionStartedSec_ = nowSec;
@@ -876,7 +876,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
                     activeArmTask_.taskId = nextArmTaskId_++;
                     activeArmTask_.action = ArmActionType::PICK_UP;
                     activeArmTask_.paperId = papers_[activePaperIdx_].id;
-                    activeArmTask_.targetForwardMm = (lockedDistCm + 12.5) * 10.0;
+                    activeArmTask_.targetForwardMm = (lockedDistCm + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0;
                     activeArmTask_.targetLeftMm = 0.0;
                     activeArmTask_.targetDistFromUsCm = lockedDistCm;
                     armActionStartedSec_ = nowSec;
@@ -919,7 +919,9 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
                         activeArmTask_.paperId = papers_[activePaperIdx_].id;
                         activeArmTask_.targetForwardMm = fwdMm;
                         activeArmTask_.targetLeftMm    = -s * dx + c * dy;
-                        activeArmTask_.targetDistFromUsCm = std::clamp((fwdMm * 0.1) - 12.5, 10.0, 21.0);
+                        activeArmTask_.targetDistFromUsCm = std::clamp((fwdMm * 0.1) - RobotConstants::CENTER_TO_FRONT_US_CM,
+                                                                        static_cast<double>(RobotConstants::ARM_REACH_MIN_CM),
+                                                                        static_cast<double>(RobotConstants::ARM_REACH_MAX_CM));
                         armActionStartedSec_ = nowSec;
                         stage_ = MissionStage::WAITING_ARM_PICKUP;
                         step.drive = {};

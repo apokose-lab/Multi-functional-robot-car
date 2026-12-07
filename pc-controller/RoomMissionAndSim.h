@@ -144,9 +144,9 @@ public:
 
     void setVisualPickDistCm(double cm)
     {
-        visualPickDistCm_ = std::clamp(cm, 12.0, 21.0);
-        // Keep SLAM stand-off synced (robot center to front US sensor is ~12.5 cm)
-        armStandOffMm_ = std::clamp((visualPickDistCm_ + 12.5) * 10.0, 150.0, 400.0);
+        visualPickDistCm_ = std::clamp(cm, 12.0, static_cast<double>(RobotConstants::ARM_REACH_MAX_CM));
+        // Keep SLAM stand-off synced (distance is measured from the front US sensor)
+        armStandOffMm_ = std::clamp((visualPickDistCm_ + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0, 150.0, 400.0);
     }
     double visualPickDistCm() const { return visualPickDistCm_; }
     const std::string& visualPickStatus() const { return visualPickStatus_; }

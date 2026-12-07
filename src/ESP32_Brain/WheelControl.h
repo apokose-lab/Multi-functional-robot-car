@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <MecanumKinematics.h>
+#include <RobotConstants.h>
 #include <RobotProtocol.h>
 #include <cmath>
 #include <cstdint>
@@ -22,7 +23,7 @@ enum class PidControlMode : uint8_t
 class SmartWheelController
 {
 public:
-    static constexpr float MAX_RPM = 110.0f;
+    static constexpr float MAX_RPM = RobotConstants::WHEEL_MAX_RPM;
     static constexpr int16_t MAX_SAFE_PWM = 185; // Protects 2S battery / 5V rail from 4-motor stall brownout
     static constexpr float KFF = 1.45f;
     static constexpr float KP  = 0.85f;

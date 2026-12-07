@@ -339,7 +339,7 @@ int main(int argc, char** argv)
                 }
                 else if (fwd.has_value() && left.has_value())
                 {
-                    rt.mission.reportLiveCameraPaper((*fwd - 125.0) * 0.1, -(*left) * 0.1, conf, rt.currentTimeSec);
+                    rt.mission.reportLiveCameraPaper((*fwd - RobotConstants::CENTER_TO_FRONT_US_MM) * 0.1, -(*left) * 0.1, conf, rt.currentTimeSec);
                 }
             }
 
