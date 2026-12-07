@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <algorithm>
 #include <cstdint>
+#include "Median3.h"
 
 /**
  * @file AsyncUltrasonic.h
@@ -58,10 +59,7 @@ public:
 private:
     static float median3(float a, float b, float c)
     {
-        if (a > b) { float t = a; a = b; b = t; }
-        if (b > c) { b = c; }
-        if (a > b) { a = b; }
-        return b;
+        return ::median3(a, b, c);
     }
 
     static void pushSample(Channel& ch, float mm);
