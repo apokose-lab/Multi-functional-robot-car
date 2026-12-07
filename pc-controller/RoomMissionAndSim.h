@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,6 +57,43 @@ struct ArmTaskInfo
     double targetDistFromUsCm = RobotConstants::PICK_TARGET_CM;
 };
 
+// One camera detection kept for stop-and-look alignment.
+struct LiveCameraDetection
+{
+    double captureSec; // camera capture time on the mission clock
+    double xCm;        // forward from the front US sensor
+    double yCm;        // lateral, +RIGHT
+};
+
+// Visual alignment (stop-and-look) tuning. Step gains are seconds of motion per unit of
+// error at the minimum PWM; they set how far one step moves, and each step is followed
+// by a fresh measurement, so a wrong gain costs extra steps rather than accuracy.
+// Fix the lateral error by mecanum strafe instead of rotation.
+constexpr bool ALIGN_USE_STRAFE = false;
+
+struct VisualAlignConfig
+{
+    bool   useStrafe          = ALIGN_USE_STRAFE;
+    int    minDetections      = 3;     // detections captured after the stop before measuring
+    int    medianWindow       = 5;     // newest detections used for the median
+    double settleAfterStopSec = 0.25;  // ignore frames captured while the chassis is still coasting
+    double xTolCm             = 1.5;
+    double yTolCm             = 1.5;
+    int    minTurnPwm         = 58; // smallest PWM that still turns / drives the robot
+    int    minDrivePwm        = 55;
+    int    minStrafePwm       = 65;
+    double turnSecPerDeg      = 0.020;
+    double driveSecPerCm      = 0.075;
+    double strafeSecPerCm     = 0.085;
+    double minStepSec         = 0.06;
+    double maxStepSec         = 0.60;
+    // When a step overshoots (the error changes sign), that axis's gain is multiplied by
+    // this, down to minGainScale. Keeps the loop from oscillating if the real robot moves
+    // further per second than the gains assume.
+    double overshootGainFactor = 0.5;
+    double minGainScale        = 0.125;
+};
+
 struct LiveCameraPaper
 {
     bool   valid        = false;
@@ -103,7 +141,10 @@ public:
     // Friend's Camera Integration API hooks
     int             reportPaperRelative(Pose2D robotPose, double forwardMm, double leftMm, double confidence = 0.9);
     int             reportPaperWorld(Vec2 worldMm, double confidence = 0.95);
-    void            reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec);
+    // captureSec: camera capture time on the mission clock; < 0 means unknown, the
+    // receive time (nowSec) is used instead.
+    void            reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec,
+                                          double captureSec = -1.0);
     LiveCameraPaper liveCameraPaper(double nowSec) const;
 
     // Friend's 4-DOF Robotic Arm Integration API hooks
@@ -151,6 +192,9 @@ public:
         return true;
     }
     double             visualPickDistCm() const { return visualPickDistCm_; }
+    VisualAlignConfig&       visualAlignConfig() { return alignCfg_; }
+    const VisualAlignConfig& visualAlignConfig() const { return alignCfg_; }
+    int                      visualAlignStepCount() const { return alignStepCount_; }
     const std::string& visualPickStatus() const { return visualPickStatus_; }
 
     int                           collectedCount() const { return collectedCount_; }
@@ -168,6 +212,8 @@ private:
                                                    Pose2D robotPose, Vec2 paperPos, float safetyRadiusMm) const;
     DriveCmd              computeVisualAlignStep(const MotionTuning& tuning, double nowSec, bool& outReadyToPick,
                                                  double& outLockedDistCm);
+    void                  resetVisualAlign();
+    bool medianDetectionSince(double sinceSec, double& outXCm, double& outYCm, int& outCount) const;
 
     MissionStage    stage_ = MissionStage::IDLE;
     Vec2            homeBase_{0.0, 0.0};
@@ -177,11 +223,31 @@ private:
     double          baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
     bool            autoSimArm_ = true; // Default ON so missions can be tested without the arm; uncheck when the real arm is connected
     bool            standaloneVisualPick_ = false;
-    bool            visualYawAligned_     = false;
-    double          visualSettleStartSec_ = -1.0;
-    double          visualFilteredXCm_    = RobotConstants::PICK_TARGET_CM;
-    double          visualFilteredYCm_    = 0.0;
     LiveCameraPaper liveCam_{};
+
+    // Stop-and-look alignment state
+    enum class AlignPhase : uint8_t
+    {
+        LOOK, // stopped, collecting detections
+        MOVE  // executing one short motion step
+    };
+    VisualAlignConfig               alignCfg_{};
+    std::deque<LiveCameraDetection> liveDetections_;
+    AlignPhase                      alignPhase_      = AlignPhase::LOOK;
+    double                          alignStopSec_    = -1.0; // when the robot last stopped; < 0: not stopped yet
+    double                          alignMoveEndSec_ = 0.0;
+    DriveCmd                        alignMoveCmd_{};
+    int                             alignStepCount_ = 0;
+    enum class AlignAxis : uint8_t
+    {
+        NONE,
+        Y, // turn or strafe
+        X  // drive
+    };
+    AlignAxis lastStepAxis_  = AlignAxis::NONE;
+    double    lastStepErrCm_ = 0.0;
+    double    yGainScale_    = 1.0;
+    double    xGainScale_    = 1.0;
     std::string     visualPickStatus_ = "Idle";
 
     std::vector<uint8_t> inspected_;
@@ -218,6 +284,7 @@ public:
 
     void resetScenario();
     void addVirtualPaper(Vec2 pos);
+    void clearPapers() { simFloorPapers_.clear(); }
 
     // Advances physics by dtSec; produces synthetic 360-deg LiDAR scan at 10Hz
     bool step(DriveCmd cmd, double dtSec, int16_t outWheelRpm[4], uint16_t outUsMm[3],
@@ -230,6 +297,20 @@ public:
         double leftMm;
     };
     std::vector<SimCameraSighting> detectVisiblePapers(const CameraFovConfig& fov) const;
+
+    // Live camera model for visual alignment: the nearest visible paper in the camera
+    // frame (cm from the front US sensor, y +right), captured at kCameraFps and delivered
+    // latencySec after capture, like the YOLO pipeline does.
+    struct SimLiveDetection
+    {
+        double captureSec;
+        double xCm;
+        double yCm;
+    };
+    static constexpr double kCameraFps = 16.0;
+    void                    setCameraLatencySec(double latencySec) { cameraLatencySec_ = latencySec; }
+    // Call once per control tick; returns the detections whose delivery time has come.
+    std::vector<SimLiveDetection> pollLiveCamera(double nowSec, const CameraFovConfig& fov);
 
     // Removes simulated paper near grab point when PICK_UP completes
     void notifyPickupAt(Vec2 grabWorldPos);
@@ -253,6 +334,10 @@ private:
     std::vector<BoxObstacle> boxes_;
     std::vector<BoxObstacle> lowBoxes_; // Low obstacles invisible to LiDAR, seen only by Ultrasonics
     std::vector<Vec2>        simFloorPapers_;
+
+    double                        cameraLatencySec_      = 0.2;
+    double                        nextCameraCaptureSec_  = 0.0;
+    std::vector<SimLiveDetection> pendingLiveDetections_;
 };
 
 } // namespace rc

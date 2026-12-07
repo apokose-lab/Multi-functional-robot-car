@@ -14,6 +14,7 @@ endif()
 add_executable(robot_cleaner_pc
     main.cpp
     GlassPassageTest.cpp
+    VisualAlignTest.cpp
     CoreSlamNav.cpp
     RoomMissionAndSim.cpp
     UdpAndWebServer.cpp
@@ -53,3 +54,4 @@ endif()
 enable_testing()
 add_test(NAME glass_test COMMAND robot_cleaner_pc --glass-test)
 add_test(NAME headless_test COMMAND robot_cleaner_pc --headless-test)
+add_test(NAME align_test COMMAND robot_cleaner_pc --align-test)

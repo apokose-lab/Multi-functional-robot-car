@@ -5,6 +5,7 @@
 namespace rc
 {
 int runGlassPassageTest();
+int runVisualAlignTest();
 }
 
 #include <atomic>
@@ -159,6 +160,10 @@ int runHeadlessSelfTest()
             {
                 mission.reportPaperRelative(slam.pose(), v.forwardMm, v.leftMm, 0.95);
             }
+        }
+        for (const auto& det : sim.pollLiveCamera(nowSec, mission.cameraConfig()))
+        {
+            mission.reportLiveCameraPaper(det.xCm, det.yCm, 0.95, nowSec);
         }
 
         if (mission.stage() == MissionStage::WAITING_ARM_PICKUP)
@@ -516,7 +521,7 @@ int main(int argc, char** argv)
     // The socket code is Windows-only (Winsock). Other platforms build the SLAM,
     // simulator and self-tests, but cannot talk to the robot or serve the dashboard.
     std::cerr << "WARNING: UDP/HTTP networking is only supported on Windows; "
-                 "only --glass-test and --headless-test are useful on this platform.\n";
+                 "only --glass-test, --headless-test and --align-test are useful on this platform.\n";
 #endif
     bool     openBrowser = true;
     bool     lanAccess   = false;
@@ -526,6 +531,7 @@ int main(int argc, char** argv)
     {
         const std::string arg = argv[i];
         if (arg == "--glass-test") return runGlassPassageTest();
+        if (arg == "--align-test") return runVisualAlignTest();
         if (arg == "--headless-test")
         {
             return runHeadlessSelfTest();
@@ -630,6 +636,10 @@ int main(int argc, char** argv)
                 {
                     rt.mission.reportPaperRelative(rt.slam.pose(), vis.forwardMm, vis.leftMm, 0.95);
                 }
+            }
+            for (const auto& det : rt.simulator.pollLiveCamera(nowSec, rt.mission.cameraConfig()))
+            {
+                rt.mission.reportLiveCameraPaper(det.xCm, det.yCm, 0.95, nowSec);
             }
 
             if (rt.mission.stage() == MissionStage::WAITING_ARM_PICKUP)

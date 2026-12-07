@@ -80,9 +80,9 @@ void RoomCoverageMission::resetAll(Vec2 homeBase)
     currentSearchTarget_.reset();
     activeArmTask_        = {};
     standaloneVisualPick_ = false;
-    visualYawAligned_     = false;
-    visualSettleStartSec_ = -1.0;
-    liveCam_              = {};
+    resetVisualAlign();
+    liveCam_ = {};
+    liveDetections_.clear();
     visualPickStatus_     = "Idle";
 }
 
@@ -90,8 +90,7 @@ void RoomCoverageMission::startCleanRoomMission()
 {
     stage_                = MissionStage::SEARCHING_ROOM;
     standaloneVisualPick_ = false;
-    visualYawAligned_     = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlign();
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "SLAM Room Sweep";
@@ -101,8 +100,7 @@ void RoomCoverageMission::startVisualPickTest()
 {
     stage_                = MissionStage::VISUAL_PICK_TEST;
     standaloneVisualPick_ = true;
-    visualYawAligned_     = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlign();
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "Waiting for paper in camera...";
@@ -114,8 +112,7 @@ void RoomCoverageMission::stopImmediate()
     manualCmd_            = {};
     activeArmTask_        = {};
     standaloneVisualPick_ = false;
-    visualYawAligned_     = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlign();
     currentSearchTarget_.reset();
     visualPickStatus_ = "Stopped";
 }
@@ -190,28 +187,28 @@ int RoomCoverageMission::reportPaperWorld(Vec2 worldMm, double confidence)
     return item.id;
 }
 
-void RoomCoverageMission::reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec)
+void RoomCoverageMission::reportLiveCameraPaper(double xCm, double yCm, double confidence, double nowSec,
+                                                double captureSec)
 {
     if (!std::isfinite(xCm) || !std::isfinite(yCm)) return;
     if (xCm < 2.0 || xCm > 150.0 || std::abs(yCm) > 100.0) return;
 
-    const bool wasFresh = liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.6);
-    if (!wasFresh)
-    {
-        visualFilteredXCm_ = xCm;
-        visualFilteredYCm_ = yCm;
-    }
-    else
-    {
-        // Light EMA smoothing to damp single-frame YOLO box jitter while staying fast at 16 Hz
-        visualFilteredXCm_ = 0.55 * visualFilteredXCm_ + 0.45 * xCm;
-        visualFilteredYCm_ = 0.55 * visualFilteredYCm_ + 0.45 * yCm;
-    }
     liveCam_.valid        = true;
     liveCam_.xCm          = xCm;
     liveCam_.yCm          = yCm;
     liveCam_.confidence   = confidence;
     liveCam_.updatedAtSec = nowSec;
+
+    // Raw detections for stop-and-look; no smoothing on receive time.
+    constexpr double   KEEP_SEC = 5.0;
+    constexpr size_t   KEEP_MAX = 64;
+    const double       capture  = (captureSec >= 0.0) ? captureSec : nowSec;
+    liveDetections_.push_back({capture, xCm, yCm});
+    while (!liveDetections_.empty() &&
+           (liveDetections_.size() > KEEP_MAX || liveDetections_.front().captureSec < nowSec - KEEP_SEC))
+    {
+        liveDetections_.pop_front();
+    }
 }
 
 LiveCameraPaper RoomCoverageMission::liveCameraPaper(double nowSec) const
@@ -224,110 +221,162 @@ LiveCameraPaper RoomCoverageMission::liveCameraPaper(double nowSec) const
     return out;
 }
 
+void RoomCoverageMission::resetVisualAlign()
+{
+    alignPhase_      = AlignPhase::LOOK;
+    alignStopSec_    = -1.0;
+    alignMoveEndSec_ = 0.0;
+    alignMoveCmd_    = {};
+    alignStepCount_  = 0;
+    lastStepAxis_    = AlignAxis::NONE;
+    lastStepErrCm_   = 0.0;
+    yGainScale_      = 1.0;
+    xGainScale_      = 1.0;
+}
+
+bool RoomCoverageMission::medianDetectionSince(double sinceSec, double& outXCm, double& outYCm, int& outCount) const
+{
+    std::vector<double> xs;
+    std::vector<double> ys;
+    for (auto it = liveDetections_.rbegin(); it != liveDetections_.rend(); ++it)
+    {
+        if (it->captureSec < sinceSec) continue;
+        xs.push_back(it->xCm);
+        ys.push_back(it->yCm);
+        if (static_cast<int>(xs.size()) >= alignCfg_.medianWindow) break;
+    }
+    outCount = static_cast<int>(xs.size());
+    if (outCount < alignCfg_.minDetections) return false;
+
+    auto median = [](std::vector<double>& v)
+    {
+        std::sort(v.begin(), v.end());
+        const size_t n = v.size();
+        return (n % 2 == 1) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    };
+    outXCm = median(xs);
+    outYCm = median(ys);
+    return true;
+}
+
+// Stop-and-look alignment (K1): (a) stop; (b) wait for minDetections frames captured
+// after the stop has settled; (c) take their median; (d) inside tolerance -> lock and
+// pick, otherwise one short step proportional to the error, then back to (a). Every
+// measurement is taken with the robot still, so camera latency cannot cause overshoot.
 DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning, double nowSec, bool& outReadyToPick,
                                                      double& outLockedDistCm)
 {
     outReadyToPick  = false;
     outLockedDistCm = visualPickDistCm_;
-    DriveCmd cmd{};
-    cmd.closeApproach = true;
+    DriveCmd stopCmd{};
+    stopCmd.closeApproach = true;
 
-    constexpr double CAM_STALE_SEC    = 0.60;
-    constexpr double Y_ALIGN_ENTER_CM = 1.5;
-    constexpr double Y_ALIGN_EXIT_CM  = 2.6; // Hysteresis prevents rotate/drive chatter
-    constexpr double X_ALIGN_TOL_CM   = 1.5;
-    constexpr double SETTLE_REQ_SEC   = 0.35;
-
-    if (!liveCam_.valid || (nowSec - liveCam_.updatedAtSec > CAM_STALE_SEC))
+    if (alignPhase_ == AlignPhase::MOVE)
     {
-        visualSettleStartSec_ = -1.0;
-        visualPickStatus_     = "Waiting for paper in camera...";
-        return cmd; // Wheels stopped safely while searching/waiting for camera
+        if (nowSec < alignMoveEndSec_)
+        {
+            return alignMoveCmd_;
+        }
+        alignPhase_   = AlignPhase::LOOK;
+        alignStopSec_ = nowSec;
+    }
+    if (alignStopSec_ < 0.0)
+    {
+        alignStopSec_ = nowSec; // first call: the stop starts now
     }
 
-    const double xCm  = visualFilteredXCm_;
-    const double yCm  = visualFilteredYCm_;
+    double xCm   = 0.0;
+    double yCm   = 0.0;
+    int    count = 0;
+    if (!medianDetectionSince(alignStopSec_ + alignCfg_.settleAfterStopSec, xCm, yCm, count))
+    {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Stopped, looking (%d/%d detections)", count, alignCfg_.minDetections);
+        visualPickStatus_ = buf;
+        return stopCmd;
+    }
+
     const double xErr = xCm - visualPickDistCm_;
+    const double yErr = yCm; // target y = 0 (arm on the centreline)
 
-    // Update rotate/drive phase hysteresis
-    if (!visualYawAligned_)
+    // Overshoot on the axis just moved: reduce that axis's gain.
+    auto reduceOnOvershoot = [&](double err, double tol, double& scale)
     {
-        if (std::abs(yCm) <= Y_ALIGN_ENTER_CM)
+        if (std::abs(err) > tol && (err > 0.0) != (lastStepErrCm_ > 0.0))
         {
-            visualYawAligned_ = true;
+            scale = std::max(alignCfg_.minGainScale, scale * alignCfg_.overshootGainFactor);
         }
-    }
-    else if (std::abs(yCm) > Y_ALIGN_EXIT_CM)
-    {
-        visualYawAligned_ = false;
-    }
+    };
+    if (lastStepAxis_ == AlignAxis::Y) reduceOnOvershoot(yErr, alignCfg_.yTolCm, yGainScale_);
+    if (lastStepAxis_ == AlignAxis::X) reduceOnOvershoot(xErr, alignCfg_.xTolCm, xGainScale_);
+    lastStepAxis_ = AlignAxis::NONE;
 
-    // Phase 1: Rotate in place until y -> 0 (y > 0 is robot RIGHT => rotate CW => omega < 0)
-    if (!visualYawAligned_)
+    if (std::abs(xErr) <= alignCfg_.xTolCm && std::abs(yErr) <= alignCfg_.yTolCm)
     {
-        visualSettleStartSec_ = -1.0;
-        const int maxSpin     = std::min(108, tuning.maxTurnPwm);
-        int       omegaCmd    = static_cast<int>(std::lround(-yCm * 8.5));
-        if (omegaCmd > 0 && omegaCmd < 58) omegaCmd = 58;
-        if (omegaCmd < 0 && omegaCmd > -58) omegaCmd = -58;
-        cmd.omega = std::clamp(omegaCmd, -maxSpin, maxSpin);
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "Rotating to y=0 (x=%.1fcm, y=%+.1fcm)", xCm, yCm);
-        visualPickStatus_ = buf;
-        return cmd;
-    }
-
-    // Phase 2: Drive forward/backward until x -> visualPickDistCm_ (default PICK_TARGET_CM)
-    if (std::abs(xErr) > X_ALIGN_TOL_CM)
-    {
-        visualSettleStartSec_ = -1.0;
-        const int maxFwd      = std::min(105, tuning.cruiseSpeedPwm);
-        int       vxCmd       = static_cast<int>(std::lround(xErr * 10.0));
-        if (vxCmd > 0 && vxCmd < 55) vxCmd = 55;
-        if (vxCmd < 0 && vxCmd > -55) vxCmd = -55;
-        cmd.vx = std::clamp(vxCmd, -maxFwd, maxFwd);
-
-        // Gentle steering trim if slightly off-center while advancing
-        if (std::abs(yCm) > 0.7)
-        {
-            cmd.omega = std::clamp(static_cast<int>(std::lround(-yCm * 16.0)), -34, 34);
-        }
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "Driving to x=%.1fcm (x=%.1fcm, y=%+.1fcm)", visualPickDistCm_, xCm, yCm);
-        visualPickStatus_ = buf;
-        return cmd;
-    }
-
-    // Phase 3: Both y and x are inside tolerance -> hold stopped for 0.35s to settle, then PICK
-    if (visualSettleStartSec_ < 0.0)
-    {
-        visualSettleStartSec_ = nowSec;
-    }
-    const double settledSec = nowSec - visualSettleStartSec_;
-    if (settledSec >= SETTLE_REQ_SEC)
-    {
-        // Out-of-range distances are rejected, not clamped: keep aligning instead of picking.
+        // Out-of-range distances are rejected, not clamped: look again instead of picking.
         if (!RobotConstants::isPickDistanceInRange(static_cast<float>(xCm)))
         {
-            visualSettleStartSec_ = -1.0;
-            visualYawAligned_     = false;
+            alignStopSec_ = nowSec;
             char buf[96];
             std::snprintf(buf, sizeof(buf), "x=%.1fcm outside pick range, re-aligning", xCm);
             visualPickStatus_ = buf;
-            return {};
+            return stopCmd;
         }
         outReadyToPick  = true;
         outLockedDistCm = xCm;
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Aligned! Sending Arm PICK (%.1fcm)", outLockedDistCm);
+        std::snprintf(buf, sizeof(buf), "Aligned after %d steps, sending arm PICK (%.1fcm)", alignStepCount_, xCm);
         visualPickStatus_ = buf;
         return {};
     }
 
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "Settling %.2fs (x=%.1fcm, y=%+.1fcm)", settledSec, xCm, yCm);
+    // One step, sized from the error: rotation (or strafe) for y first, then x.
+    DriveCmd    move     = stopCmd;
+    double      stepSec  = 0.0;
+    const char* stepName = "";
+    if (std::abs(yErr) > alignCfg_.yTolCm)
+    {
+        if (alignCfg_.useStrafe)
+        {
+            const int pwm = alignCfg_.minStrafePwm;
+            move.vy       = (yErr > 0.0) ? -pwm : pwm; // y > 0 is robot RIGHT; vy > 0 is LEFT
+            stepSec       = std::abs(yErr) * alignCfg_.strafeSecPerCm * yGainScale_;
+            stepName      = "strafe";
+        }
+        else
+        {
+            // The robot turns about its centre, US_OFFSET_FROM_CENTER_CM behind the sensor.
+            const double angleDeg =
+                std::atan2(yErr, xCm + RobotConstants::US_OFFSET_FROM_CENTER_CM) * (180.0 / PI);
+            const int pwm = std::min(alignCfg_.minTurnPwm, tuning.maxTurnPwm);
+            move.omega    = (yErr > 0.0) ? -pwm : pwm; // y > 0 (RIGHT) -> clockwise -> omega < 0
+            stepSec       = std::abs(angleDeg) * alignCfg_.turnSecPerDeg * yGainScale_;
+            stepName      = "turn";
+        }
+        lastStepAxis_  = AlignAxis::Y;
+        lastStepErrCm_ = yErr;
+    }
+    else
+    {
+        const int pwm = std::min(alignCfg_.minDrivePwm, tuning.cruiseSpeedPwm);
+        move.vx       = (xErr > 0.0) ? pwm : -pwm;
+        stepSec       = std::abs(xErr) * alignCfg_.driveSecPerCm * xGainScale_;
+        stepName      = "drive";
+        lastStepAxis_  = AlignAxis::X;
+        lastStepErrCm_ = xErr;
+    }
+    stepSec = std::clamp(stepSec, alignCfg_.minStepSec, alignCfg_.maxStepSec);
+
+    alignPhase_      = AlignPhase::MOVE;
+    alignMoveCmd_    = move;
+    alignMoveEndSec_ = nowSec + stepSec;
+    ++alignStepCount_;
+
+    char buf[112];
+    std::snprintf(buf, sizeof(buf), "Step %d: %s %.2fs (x=%.1fcm, y=%+.1fcm)", alignStepCount_, stepName, stepSec, xCm,
+                  yCm);
     visualPickStatus_ = buf;
-    return {};
+    return move;
 }
 
 bool RoomCoverageMission::rejectArmTask(uint32_t taskId, const std::string& reason)
@@ -336,8 +385,7 @@ bool RoomCoverageMission::rejectArmTask(uint32_t taskId, const std::string& reas
     if (taskId != 0 && taskId != activeArmTask_.taskId) return false;
 
     activeArmTask_        = {};
-    visualYawAligned_     = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlign();
     visualPickStatus_     = reason;
     stage_ = standaloneVisualPick_ ? MissionStage::VISUAL_PICK_TEST : MissionStage::APPROACHING_PAPER;
     return true;
@@ -351,8 +399,7 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
     if (stage_ == MissionStage::WAITING_ARM_PICKUP)
     {
         activeArmTask_        = {};
-        visualYawAligned_     = false;
-        visualSettleStartSec_ = -1.0;
+        resetVisualAlign();
 
         if (standaloneVisualPick_)
         {
@@ -879,8 +926,10 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
         {
             // When real calibrated camera sees a paper within close visual-servoing range (<= 45 cm),
             // use closed-loop camera alignment (rotate y->0, then drive x->target) to align for pickup
-            const bool useLiveVisualServo = liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.50) &&
-                                            (liveCam_.xCm <= 45.0) && (std::abs(liveCam_.yCm) <= 28.0);
+            // A step that is under way is always finished before falling back to navigation.
+            const bool useLiveVisualServo =
+                (alignPhase_ == AlignPhase::MOVE) || (liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.50) &&
+                                                      (liveCam_.xCm <= 45.0) && (std::abs(liveCam_.yCm) <= 28.0));
 
             if (useLiveVisualServo)
             {
@@ -903,6 +952,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
             }
             else
             {
+                resetVisualAlign(); // the next alignment starts with a fresh stop
                 const Vec2 paperPos = papers_[activePaperIdx_].pos;
                 const auto approach = computePaperApproachPose(slam, nav, pose, paperPos, tuning.safetyRadiusMm);
                 if (!approach.has_value())
@@ -1124,6 +1174,9 @@ void VirtualRoomSimulator::resetScenario()
     // detected only by HC-SR04 ultrasonics and fused into the 2D SLAM map
     lowBoxes_.clear();
     lowBoxes_.push_back({1720.0, -240.0, 1980.0, 40.0});
+
+    pendingLiveDetections_.clear();
+    nextCameraCaptureSec_ = 0.0;
 
     // Scatter 4 crumpled paper balls across the room (including behind obstacles)
     simFloorPapers_.clear();
@@ -1356,6 +1409,39 @@ VirtualRoomSimulator::detectVisiblePapers(const CameraFovConfig& fov) const
         res.push_back({fwd, left});
     }
     return res;
+}
+
+std::vector<VirtualRoomSimulator::SimLiveDetection> VirtualRoomSimulator::pollLiveCamera(double                 nowSec,
+                                                                                         const CameraFovConfig& fov)
+{
+    if (nowSec >= nextCameraCaptureSec_)
+    {
+        nextCameraCaptureSec_ = nowSec + 1.0 / kCameraFps;
+        const auto visible    = detectVisiblePapers(fov);
+        const SimCameraSighting* nearest = nullptr;
+        for (const auto& v : visible)
+        {
+            if (nearest == nullptr || std::hypot(v.forwardMm, v.leftMm) < std::hypot(nearest->forwardMm, nearest->leftMm))
+            {
+                nearest = &v;
+            }
+        }
+        if (nearest != nullptr)
+        {
+            pendingLiveDetections_.push_back({nowSec, (nearest->forwardMm - RobotConstants::CENTER_TO_FRONT_US_MM) * 0.1,
+                                              -nearest->leftMm * 0.1});
+        }
+    }
+
+    std::vector<SimLiveDetection> due;
+    auto                          it = pendingLiveDetections_.begin();
+    while (it != pendingLiveDetections_.end() && it->captureSec + cameraLatencySec_ <= nowSec)
+    {
+        due.push_back(*it);
+        ++it;
+    }
+    pendingLiveDetections_.erase(pendingLiveDetections_.begin(), it);
+    return due;
 }
 
 void VirtualRoomSimulator::notifyPickupAt(Vec2 grabWorldPos)
