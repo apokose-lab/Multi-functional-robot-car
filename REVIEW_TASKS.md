@@ -206,3 +206,14 @@ To verify on the robot / Windows:
 - Arm pick and drop from the PC mission (T3.1 named arm fields, same bytes on the wire).
 - Windows: pc-controller builds with the new include paths; `ctest -C Release` (or the config used) runs both self-tests and both pass; dashboard and REST routes work (T3.8 moved them).
 - Windows: `pip install -r python_vision/requirements.txt` (CUDA wheels if used) and run `yolo_camera.py --camera-url ...`.
+
+### Phase 4 (tag `phase-4-done`)
+
+Done: T4.1 (config commit plus one formatting-only commit), T4.2, T4.3, T4.4, T4.5 (power section left as an empty template on purpose), T4.6, T4.7.
+
+Builds and tests at the end of the phase: Brain, Motion, Camera build with 0 warnings; pc-controller 0 warnings; `--glass-test` passes; `--headless-test` identical to the baseline; `pio test -e native` 28/28; `py_compile` OK. T4.1 and T4.2 were checked as code-neutral (headless output identical; for T4.2 the comment-stripped preprocessor output of every changed file is identical). T4.3 keeps the packet fields `uint8_t`, so the wire format is unchanged. The CI workflow (T4.7) has not run yet because nothing was pushed.
+
+To verify on the robot / Windows:
+- First CI run on GitHub after the push: all four jobs, especially `--headless-test` on `windows-latest`.
+- Arm actions from the dashboard and from the Brain serial console (pick, drop, park, open, close, ready, off, stop) after T4.3; Brain must be reflashed, Motion does not need to be.
+- Fill in the README power section and add the power diagram.
