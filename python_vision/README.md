@@ -79,6 +79,12 @@ python_vision/
 ├── training/
 │   └── yolo11n-crumpled-paper-training.ipynb
 ├── yolo_camera.py
+├── robot_constants.py      (mirror of lib/RobotConstants/RobotConstants.h)
+├── capture_clock.py        (camera capture timestamps)
+├── calibration_region.py   (convex hull of the calibration points)
+├── test_*.py               (unittests: python3 -m unittest discover -s python_vision -p "test_*.py")
+├── camera_calibration.json (floor-point calibration)
+├── camera_calibration_ball.json (ball-centre calibration, created by --calibrate-ball)
 ├── best.pt            (downloaded, not in git)
 ├── requirements.txt
 └── README.md
@@ -124,6 +130,34 @@ python yolo_camera.py
 ```
 
 Press `Q` to close the detection window.
+
+## Camera Calibration
+
+`yolo_camera.py` maps the bottom-centre pixel of each detected box to a floor position in cm from the front ultrasonic sensor (x forward, y right) with a homography plus an optional second-order correction. Two calibration files can exist; the ball calibration is used when present (an explicit `--calib-file` always wins):
+
+| File | Created by | What a point is |
+|---|---|---|
+| `camera_calibration_ball.json` | `--calibrate-ball` | median detected box bottom-centre of a real paper ball, 15 frames |
+| `camera_calibration.json` | `--calibrate` | a clicked floor pixel (or SPACE: median of recent detections) |
+
+Detections outside the convex hull of the calibration points are posted with `"in_calibrated_region": false`; Mission Control uses them only for the map, never for visual alignment. Calibrate out to 45 cm forward and ±25 cm sideways so the whole alignment range is covered.
+
+### Ball-centre calibration (recommended)
+
+A detected box's bottom edge is not where a crumpled ball touches the floor, and the gap changes with distance and angle. Calibrating on real balls removes that bias.
+
+1. Mark the targets on the floor. Measure from the face of the front ultrasonic sensor: x forward, y to the right (negative y is left). The tool lists the targets in order, from 10 cm up to (45, ±25) cm.
+2. Start the tool: `python yolo_camera.py --calibrate-ball`.
+3. Place a typical paper ball with its centre over the target shown at the top of the window. Keep everything else out of view.
+4. Press `SPACE`. The tool collects 15 detections and records their median. If the ball is not detected within 5 s, it asks you to retry.
+5. Repeat for each target. `S` skips a target that is out of view, `Z` removes the last point, `A` adds a custom target.
+6. Press `ENTER` to fit and save (at least 8 points). The fit error and the leave-one-out error are printed; a leave-one-out error above about 1.5 cm usually means a misplaced ball.
+
+The result is saved as `camera_calibration_ball.json` and used from the next start.
+
+### Floor-point calibration
+
+`python yolo_camera.py --calibrate` (or `C` in the running tool, `E` to extend the existing calibration): click the floor at each target or press `SPACE` to take the median of recent detections. Saved to `camera_calibration.json`.
 
 ## Future Development
 

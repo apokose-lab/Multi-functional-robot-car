@@ -21,6 +21,12 @@ CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
 DEFAULT_MISSION_URL = "http://127.0.0.1:8080/api/vision/paper"
 MODEL_PATH = Path(__file__).resolve().parent / "best.pt"
 CALIB_FILE_PATH = Path(__file__).resolve().parent / "camera_calibration.json"
+# Ball-centre calibration (--calibrate-ball): fitted on detected boxes of real paper balls,
+# so it includes the offset between a box's bottom edge and the ball's floor contact.
+# Preferred over CALIB_FILE_PATH when present.
+CALIB_BALL_FILE_PATH = Path(__file__).resolve().parent / "camera_calibration_ball.json"
+BALL_CAPTURE_FRAMES = 15  # detections whose median is one ball-calibration point
+BALL_CAPTURE_TIMEOUT_SEC = 5.0
 DEFAULT_IMG_SIZE = 640
 DEFAULT_CONFIDENCE = 0.50
 MIN_CALIB_POINTS = 8
@@ -418,6 +424,14 @@ def normalize_stream_url(raw_url: str) -> str:
     return url
 
 
+def choose_calibration_path(requested: Path) -> Path:
+    """The ball calibration wins over the default floor calibration when it exists;
+    an explicitly requested --calib-file is always used."""
+    if requested.resolve() == CALIB_FILE_PATH and CALIB_BALL_FILE_PATH.exists():
+        return CALIB_BALL_FILE_PATH
+    return requested
+
+
 def measure_camera_clock_offset(session: requests.Session, stream_url: str):
     """Reads the camera clock at /status (before the stream is opened: the camera's HTTP
     server serves one request at a time) and returns the offset camera ms -> PC epoch ms,
@@ -478,6 +492,13 @@ def main() -> int:
     parser.add_argument("--min-calib-pts", type=int, default=MIN_CALIB_POINTS, help="Minimum calibration points required to save (default 8, unlimited max)")
     parser.add_argument("--calib-file", default=str(CALIB_FILE_PATH), help="Path to JSON calibration file")
     parser.add_argument("--calibrate", action="store_true", help="Start directly in interactive calibration mode")
+    parser.add_argument(
+        "--calibrate-ball",
+        action="store_true",
+        help="Ball-centre calibration: place a paper ball centred on each target, press SPACE; "
+        f"records the median detected box bottom-centre of {BALL_CAPTURE_FRAMES} frames and saves "
+        f"{CALIB_BALL_FILE_PATH.name}",
+    )
     parser.add_argument("--no-guides", action="store_true", help="Hide floor calibration guide overlay")
     parser.add_argument("--headless", action="store_true", help="Disable OpenCV GUI window")
     parser.add_argument("--benchmark-frames", type=int, default=0, help="Exit after N YOLO frames and print latency stats")
@@ -489,7 +510,9 @@ def main() -> int:
     stream_url = normalize_stream_url(args.url)
     post_enabled = (not args.no_post) and (args.benchmark_frames == 0)
 
-    calibrator = GroundPlaneCalibrator(Path(args.calib_file))
+    calibrator = GroundPlaneCalibrator(choose_calibration_path(Path(args.calib_file)))
+    if args.calibrate_ball:
+        calibrator.calib_path = CALIB_BALL_FILE_PATH  # save the ball calibration separately
     device = select_device(args.device)
     use_half = device.startswith("cuda")
     quantize_mode = "fp16" if use_half else None
@@ -522,7 +545,10 @@ def main() -> int:
     done_event = threading.Event()
 
     # Interactive calibration state (GUI thread only; NO maximum point limit!)
-    calib_active = bool(args.calibrate) and (not args.headless)
+    calib_active = bool(args.calibrate or args.calibrate_ball) and (not args.headless)
+    ball_mode = bool(args.calibrate_ball)
+    ball_samples = None  # list of (u_cal, v_cal) while a ball point is being captured
+    ball_capture_started = 0.0
     calib_clicks = []  # list of (u_cal, v_cal, x_cm, y_cm)
     calib_preset_idx = 0
     calib_custom_target = None  # (label, (x_cm, y_cm))
@@ -613,7 +639,7 @@ def main() -> int:
             print(f"[CALIB] {calib_status_msg}")
 
     def on_mouse(event, x, y, flags, param):
-        if not calib_active or event != cv2.EVENT_LBUTTONDOWN:
+        if not calib_active or ball_mode or event != cv2.EVENT_LBUTTONDOWN:
             return
         fw, fh = calib_frame_wh
         u_cal = float(x) * (CALIB_REF_W / max(1.0, float(fw)))
@@ -839,6 +865,8 @@ def main() -> int:
                     if detections:
                         best_det = max(detections, key=lambda d: d["conf"])
                         recent_best_dots.append((now_ts, best_det["u_cal"], best_det["v_cal"]))
+                        if ball_samples is not None:
+                            ball_samples.append((best_det["u_cal"], best_det["v_cal"]))
                     if post_enabled and post_items and (not calib_active):
                         pending_post_batch = post_items
                         post_event.set()
@@ -959,7 +987,12 @@ def main() -> int:
                             cv2.putText(frame, prompt_txt, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 255), 1, cv2.LINE_AA)
                             cv2.putText(
                                 frame,
-                                "Click / SPACE(avg YOLO) | A=custom (x y / rR y) | S=skip | Z=undo | ENTER=save | ESC=cancel",
+                                (
+                                    f"BALL: centre a ball on the target, SPACE={BALL_CAPTURE_FRAMES} frames"
+                                    if ball_mode
+                                    else "Click / SPACE(avg YOLO)"
+                                )
+                                + " | A=custom (x y / rR y) | S=skip | Z=undo | ENTER=save | ESC=cancel",
                                 (10, 46),
                                 cv2.FONT_HERSHEY_SIMPLEX,
                                 0.39,
@@ -1009,6 +1042,22 @@ def main() -> int:
 
                         cv2.imshow(win_name, frame)
 
+                if ball_samples is not None:
+                    with lock:
+                        samples = list(ball_samples)
+                    if len(samples) >= BALL_CAPTURE_FRAMES:
+                        with lock:
+                            ball_samples = None
+                        add_calib_point(
+                            float(np.median([p[0] for p in samples])), float(np.median([p[1] for p in samples]))
+                        )
+                    elif time.perf_counter() - ball_capture_started > BALL_CAPTURE_TIMEOUT_SEC:
+                        with lock:
+                            ball_samples = None
+                        calib_status_msg = f"Ball not detected in {len(samples)}/{BALL_CAPTURE_FRAMES} frames, retry"
+                        calib_status_until = time.perf_counter() + 2.5
+                        calib_revision += 1
+
                 key = cv2.waitKey(1 if has_new else 10) & 0xFF
                 key_chr = chr(key).lower() if 32 <= key < 127 else ""
                 if key_chr == "q":
@@ -1034,6 +1083,8 @@ def main() -> int:
                 elif calib_active:
                     if key == 27:  # ESC
                         calib_active = False
+                        with lock:
+                            ball_samples = None
                         calib_clicks.clear()
                         calib_custom_target = None
                         calib_preview_model = None
@@ -1058,6 +1109,14 @@ def main() -> int:
                         prompt_custom_point()
                     elif key in (13, 10):  # ENTER
                         finalize_calibration()
+                    elif key == ord(" ") and ball_mode:  # SPACE: start a BALL_CAPTURE_FRAMES ball capture
+                        if ball_samples is None:
+                            with lock:
+                                ball_samples = []
+                            ball_capture_started = time.perf_counter()
+                            calib_status_msg = f"Capturing ball ({BALL_CAPTURE_FRAMES} frames)..."
+                            calib_status_until = time.perf_counter() + BALL_CAPTURE_TIMEOUT_SEC
+                            calib_revision += 1
                     elif key == ord(" "):  # SPACE: capture median of recent YOLO detections (reduces box jitter)
                         now_ts = time.perf_counter()
                         with lock:
