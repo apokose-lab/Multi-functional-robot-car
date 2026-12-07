@@ -42,7 +42,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
   - [x] T3.4c Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`.
   - [x] T3.4d Move safety logic from `lib/LIDAR-C1/ObstacleAvoidance.h` into a new `lib/Safety/` (update PC include paths).
 - [x] T3.5 Add a `[env:native]` to `platformio.ini` and `test/` with unit tests for: `median3`, `LidarC1Protocol` parsers, `LidarSectorAccumulator`, `evaluateDirectionalSafety`, `PacketParser`/`DualPacketParser`. Register the two PC tests with CTest (`enable_testing()` + `add_test`).
-- [ ] T3.6 Pin versions: `platform = espressif32@<current>`, the RP2350 platform git URL with `#<commit>`, and exact versions in `python_vision/requirements.txt`. Use the versions that currently build.
+- [x] T3.6 Pin versions: `platform = espressif32@<current>`, the RP2350 platform git URL with `#<commit>`, and exact versions in `python_vision/requirements.txt`. Use the versions that currently build.
 - [ ] T3.7a `[BEHAVIOUR]` Remove the hard-coded camera IP from `python_vision/yolo_camera.py`: the camera URL comes from `--camera-url` or the `ROBOT_CAMERA_URL` environment variable.
 - [ ] T3.7 Refactor `python_vision/yolo_camera.py`: split the ~600-line `main()` into small classes/functions (stream reader, detector, ground-plane mapping, mission client), replace broad `except Exception`, use `logging`. CLI arguments and behaviour unchanged.
 - [ ] T3.8 Move the HTTP route handling out of `main()` in `pc-controller/main.cpp` into its own function/file. Behaviour unchanged.

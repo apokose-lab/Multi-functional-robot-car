@@ -1,6 +1,9 @@
-torch
-torchvision
-ultralytics
-opencv-python
-numpy
-requests
+# Exact versions that run yolo_camera.py on the development machine (2026-12-07).
+# On a Windows PC with an NVIDIA GPU, install torch/torchvision of the same versions
+# from the CUDA index given at https://pytorch.org instead of the CPU wheels from PyPI.
+torch==2.15.0
+torchvision==0.29.2
+ultralytics==8.4.224
+opencv-python==5.1.0.95
+numpy==2.5.5
+requests==2.34.2
