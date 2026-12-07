@@ -69,6 +69,32 @@ static void test_reachable_range_at_pick_heights()
     }
 }
 
+// PICK_MIN_CM / PICK_MAX_CM must sit at least 1.5 cm inside the reach at every
+// pick height, and the target must solve with the preferred pitch.
+static void test_pick_range_has_margin_inside_the_reach()
+{
+    constexpr float kMarginCm = 1.5f;
+    TEST_ASSERT_TRUE(RobotConstants::PICK_MIN_CM <= RobotConstants::PICK_TARGET_CM);
+    TEST_ASSERT_TRUE(RobotConstants::PICK_TARGET_CM <= RobotConstants::PICK_MAX_CM);
+    for (float z = 2.0f; z <= 4.0f; z += 0.5f)
+    {
+        const ArmReachRange r = ArmKinematics::reachableRange(kConfig, kLimits, z, -20.0f, 40.0f);
+        TEST_ASSERT_TRUE(r.contiguous);
+        TEST_ASSERT_TRUE(RobotConstants::PICK_MIN_CM - kMarginCm >= r.minCm);
+        TEST_ASSERT_TRUE(RobotConstants::PICK_MAX_CM + kMarginCm <= r.maxCm);
+    }
+    const ArmIKSolution target =
+        ArmKinematics::solve(kConfig, kLimits, RobotConstants::PICK_TARGET_CM, RobotConstants::PICK_HEIGHT_CM);
+    TEST_ASSERT_TRUE(target.reachable);
+    TEST_ASSERT_EQUAL_FLOAT(-90.0f + kConfig.approachFromVertDeg, target.usedPhiDeg);
+}
+
+static void test_stand_off_is_derived_from_the_pick_target()
+{
+    TEST_ASSERT_EQUAL_FLOAT((RobotConstants::PICK_TARGET_CM + RobotConstants::US_OFFSET_FROM_CENTER_CM) * 10.0f,
+                            RobotConstants::PICK_STAND_OFF_MM);
+}
+
 static void test_default_height_is_used_when_height_is_not_positive()
 {
     const ArmIKSolution a = ArmKinematics::solve(kConfig, kLimits, 14.0f, -1.0f);
@@ -85,6 +111,8 @@ int main()
     RUN_TEST(test_reference_table_is_reproduced);
     RUN_TEST(test_beyond_21_5_cm_is_unreachable);
     RUN_TEST(test_reachable_range_at_pick_heights);
+    RUN_TEST(test_pick_range_has_margin_inside_the_reach);
+    RUN_TEST(test_stand_off_is_derived_from_the_pick_target);
     RUN_TEST(test_default_height_is_used_when_height_is_not_positive);
     return UNITY_END();
 }

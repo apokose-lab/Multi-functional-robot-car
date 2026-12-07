@@ -51,10 +51,16 @@ constexpr float US_OFFSET_FROM_CENTER_CM = CENTER_TO_FRONT_US_CM;
 constexpr float PICK_HEIGHT_CM = 3.0f;
 
 // Pick distance from the front US sensor: the alignment target and the range a
-// pick command may use.
-constexpr float PICK_TARGET_CM = 18.5f;
-constexpr float PICK_MIN_CM    = 10.0f;
-constexpr float PICK_MAX_CM    = 21.0f;
+// pick command may use. At 14 cm the preferred -60 deg gripper pitch solves directly
+// (it solves up to about 16.6 cm at z = 3 cm). 8..19 cm keeps at least 1.5 cm inside
+// the IK reach at z = 2..4 cm (about -4..21.2 cm); test/test_arm_kinematics checks it.
+constexpr float PICK_TARGET_CM = 14.0f;
+constexpr float PICK_MIN_CM    = 8.0f;
+constexpr float PICK_MAX_CM    = 19.0f;
+
+// Robot centre -> paper when the robot stands at the pick target; the map-based
+// approach stops this far from the paper.
+constexpr float PICK_STAND_OFF_MM = (PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) * 10.0f;
 
 // python_vision overlay only: detections within this radius of the sensor are
 // drawn as "in grab zone".

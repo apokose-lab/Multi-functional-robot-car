@@ -50,7 +50,7 @@ struct ArmTaskInfo
     int           paperId = -1;
     // Residual position of the paper in the robot body frame (mm) when stopped for pickup,
     // passed to the 4-DOF arm inverse kinematics
-    double targetForwardMm = 230.0;
+    double targetForwardMm = RobotConstants::PICK_STAND_OFF_MM;
     double targetLeftMm    = 0.0;
     // Exact distance from front ultrasonic sensor face (cm) for ServoArm::cmdPick/cmdDrop
     double targetDistFromUsCm = RobotConstants::PICK_TARGET_CM;
@@ -166,7 +166,7 @@ private:
     MissionStage    stage_ = MissionStage::IDLE;
     Vec2            homeBase_{0.0, 0.0};
     CameraFovConfig camCfg_{};
-    double          armStandOffMm_    = 230.0; // Distance from robot center to paper grab point
+    double          armStandOffMm_    = RobotConstants::PICK_STAND_OFF_MM; // Robot center to paper grab point (mm)
     double          visualPickDistCm_ = RobotConstants::PICK_TARGET_CM; // Visual-servo pickup distance from front US sensor (cm)
     double          baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
     bool            autoSimArm_ = true; // Default ON so missions can be tested without the arm; uncheck when the real arm is connected

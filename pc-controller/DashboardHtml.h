@@ -194,8 +194,8 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
       <input type="checkbox" id="chkAutoArm" checked onchange="pushTuning()">
       Auto-simulate arm (OFF automatically in Real Robot mode)
     </label>
-    <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">18.5 cm</b></div>
-    <input type="range" id="pickDistRange" min="12.0" max="21.0" step="0.5" value="18.5" oninput="pushTuning()">
+    <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">14.0 cm</b></div>
+    <input type="range" id="pickDistRange" min="12.0" max="21.0" step="0.5" value="14.0" oninput="pushTuning()">
     <div class="stat-line"><span>Camera Max Range:</span><b id="camDistVal">1150 mm</b></div>
     <input type="range" id="camDistRange" min="500" max="2200" step="50" value="1150" oninput="pushTuning()">
 

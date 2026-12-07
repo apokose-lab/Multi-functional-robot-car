@@ -9,9 +9,9 @@ All values in cm, measured from the front ultrasonic sensor unless noted.
 US_OFFSET_FROM_CENTER_CM = 12.5
 
 # Pick distance from the front ultrasonic sensor.
-PICK_TARGET_CM = 18.5
-PICK_MIN_CM = 10.0
-PICK_MAX_CM = 21.0
+PICK_TARGET_CM = 14.0
+PICK_MIN_CM = 8.0
+PICK_MAX_CM = 19.0
 
 # Overlay only: detections within this radius are drawn as "in grab zone".
 VISION_GRAB_RADIUS_CM = 25.0
