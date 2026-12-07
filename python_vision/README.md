@@ -79,7 +79,7 @@ python_vision/
 ├── training/
 │   └── yolo11n-crumpled-paper-training.ipynb
 ├── yolo_camera.py
-├── best.pt
+├── best.pt            (downloaded, not in git)
 ├── requirements.txt
 └── README.md
 ```
@@ -99,7 +99,11 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Place the trained `best.pt` file in the `python_vision/` directory.
+Download the trained model `best.pt` (about 5.5 MB) from the GitHub Release and place it in the `python_vision/` directory:
+
+- Release: `<RELEASE_URL>` (placeholder; the link is added when the release is published)
+
+`best.pt` is listed in `python_vision/.gitignore` and is not stored in the repository.
 
 Make sure the ESP32 camera firmware is running and update the camera IP address in `yolo_camera.py`.
 

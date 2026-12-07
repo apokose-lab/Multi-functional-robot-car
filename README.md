@@ -87,7 +87,7 @@ Reported validation results:
 | mAP@50 | 0.986 |
 | mAP@50-95 | 0.770 |
 
-The trained `best.pt` weights and dataset are stored separately and are not included in this repository.
+The trained `best.pt` weights are published as a GitHub Release asset (`<RELEASE_URL>`, placeholder) and are not stored in the repository; see [`python_vision/README.md`](python_vision/README.md) for the download step. The dataset is stored separately.
 
 ## Mecanum Drive and Motor Control
 

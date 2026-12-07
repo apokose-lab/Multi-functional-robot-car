@@ -5,6 +5,9 @@ venv/
 # Dataset (keep locally, do not upload)
 datasets/
 
+# Trained model weights: published as a GitHub Release asset, not stored in git
+best.pt
+
 # YOLO training outputs
 runs/
 *.cache
