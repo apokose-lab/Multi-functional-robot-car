@@ -131,25 +131,10 @@ public:
         rampedVy_    = slewStep(rampedVy_,    static_cast<float>(targetVy_),    7.5f, 38.0f);
         rampedOmega_ = slewStep(rampedOmega_, static_cast<float>(targetOmega_), 8.0f, 40.0f);
 
-        // X-configuration Mecanum inverse kinematics
-        float raw[4] = {
-            rampedVx_ - rampedVy_ - rampedOmega_, // M1: Front-Left
-            rampedVx_ + rampedVy_ + rampedOmega_, // M2: Front-Right
-            rampedVx_ + rampedVy_ - rampedOmega_, // M3: Rear-Left
-            rampedVx_ - rampedVy_ + rampedOmega_  // M4: Rear-Right
-        };
-
-        float maxMag = 0.0f;
-        for (int i = 0; i < 4; ++i)
-        {
-            const float m = std::fabs(raw[i]);
-            if (m > maxMag) maxMag = m;
-        }
-        if (maxMag > static_cast<float>(MAX_SAFE_PWM))
-        {
-            const float scale = static_cast<float>(MAX_SAFE_PWM) / maxMag;
-            for (int i = 0; i < 4; ++i) raw[i] *= scale;
-        }
+        // X-configuration mecanum inverse kinematics, scaled so no wheel exceeds MAX_SAFE_PWM
+        float raw[MecanumKinematics::NUM_WHEELS];
+        MecanumKinematics::inverse(rampedVx_, rampedVy_, rampedOmega_, raw);
+        MecanumKinematics::normalize(raw, static_cast<float>(MAX_SAFE_PWM));
 
         ControlPacket pkt{};
         if (mode_ == PidControlMode::DRIVER_HW_PID && allEncodersHealthy())
