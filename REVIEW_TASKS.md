@@ -48,7 +48,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T3.8 Move the HTTP route handling out of `main()` in `pc-controller/main.cpp` into its own function/file. Behaviour unchanged.
 - [x] T3.9 Non-Windows builds of `pc-controller`: networking is silently compiled out. Keep the Windows code as is; no POSIX implementation and no `#error`. On non-Windows the program must still build and run `--glass-test`/`--headless-test`, and print at start-up: "UDP/HTTP networking is only supported on Windows". README states that the target platform is Windows.
 
-- [ ] T3.10 Make `--headless-test` platform-independent (tie-break or `std::stable_sort` for the `std::sort` in `CoreSlamNav.cpp`, and `-ffp-contract=off` if needed).
+- [ ] T3.10 SKIPPED: findings on macOS (Apple clang 21, arm64): `-ffp-contract=off` does not change the headless output; making the order total (`std::sort` in `FastSlam2D::processScan` tie-broken by distance, and the A* `Node::operator<` in `CoreSlamNav.cpp` tie-broken by g then idx, since `std::priority_queue` pop order for equal f differs between libc++, libstdc++ and MSVC) changes the macOS result (80.3 % coverage, 3 papers) but it still fails, so the remaining difference is most likely libm (sin/cos/atan2). Those tie-breaks would also change the Linux/Windows result, which could not be checked here, so nothing was committed. Next step needs a Linux or Windows run: apply both tie-breaks, re-tune if needed so the test passes on Windows, then compare macOS. Make `--headless-test` platform-independent (tie-break or `std::stable_sort` for the `std::sort` in `CoreSlamNav.cpp`, and `-ffp-contract=off` if needed).
 
 ## Phase 4 — Presentation
 
