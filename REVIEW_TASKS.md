@@ -57,7 +57,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T4.3 Replace bare integer codes with `enum class`: `armStatus` (0–3), `armAction` (1–7), and turn `startArmHook`'s `if/else` chain into a `switch`.
 - [x] T4.4 README: fix every mismatch — `best.pt` statement, credentials statement, "SLAM Completed" vs "Future Improvements", Windows PC vs MacBook, three (not two) microcontrollers, folder tree (`Flowcharts/`, `pc-controller/`, `DRIVETRAIN_GUIDE.md`), PC build steps, embed `Flowcharts/system_architecture.drawio.svg`. `[ASK]` contributor names and licence.
 - [x] T4.5 `[ASK]` Add a wiring/pin table and power diagram section (the human provides the facts; you format them).
-- [ ] T4.6 Add a short `CONTRIBUTING.md` (no `LICENSE` file, by decision of the human) (branch naming, commit format, build/test commands).
+- [x] T4.6 Add a short `CONTRIBUTING.md` (no `LICENSE` file, by decision of the human) (branch naming, commit format, build/test commands).
 - [ ] T4.7 Add `.github/workflows/ci.yml`: build the three PlatformIO envs, run `pio test -e native`, build `pc-controller` on `windows-latest` and run its tests.
 
 ## Baseline
