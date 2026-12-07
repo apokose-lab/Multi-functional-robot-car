@@ -22,7 +22,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 
 ## Phase 2 — Remove dead and duplicate material
 
-- [ ] T2.1 Delete `lib/Ultrasonic/` (not included anywhere; replaced by `AsyncUltrasonic`). Delete `lib/README` (PlatformIO template text).
+- [x] T2.1 Delete `lib/Ultrasonic/` (not included anywhere; replaced by `AsyncUltrasonic`). Delete `lib/README` (PlatformIO template text).
 - [ ] T2.2 `[BEHAVIOUR]` `MecanumKinematics` is included by `WheelControl.h` but never used; `WheelControl.h` re-implements the same kinematics (and `MAX_RPM` differs: 120 vs 110; keep 110, the value currently used). Reduce `lib/MecanumKinematics` to the pure kinematics + normalisation function, make `SmartWheelController` call it, and remove the unused maneuver API. Update `DRIVETRAIN_GUIDE.md` to describe what the code actually does.
 - [ ] T2.3 Remove `.DS_Store` from git (`git rm --cached`) and add it to the root `.gitignore`. Clean the root `.gitignore` (stale `ESP32_Brain/.pio/`, `Arduino_Motor/.pio/`, unused `include/secrets.h`, duplicate `compile_commands.json`).
 - [ ] T2.4 `[BEHAVIOUR]` Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
