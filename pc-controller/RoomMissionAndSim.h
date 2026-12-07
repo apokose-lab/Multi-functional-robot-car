@@ -176,6 +176,7 @@ private:
         double nowSec,
         bool& outReadyToPick,
         double& outLockedDistCm);
+    void resetVisualAlignState();
 
     MissionStage stage_ = MissionStage::IDLE;
     Vec2 homeBase_{0.0, 0.0};
@@ -187,6 +188,12 @@ private:
     bool standaloneVisualPick_ = false;
     bool visualYawAligned_ = false;
     double visualSettleStartSec_ = -1.0;
+    bool visualPrePickActive_ = false;
+    bool visualPrePickDone_ = false;
+    double visualPrePickStartXCm_ = 12.5;
+    double visualPrePickLockedDistCm_ = 12.5;
+    double visualPrePickStartSec_ = -1.0;
+    double visualPrePickSettleStartSec_ = -1.0;
     double visualFilteredXCm_ = 12.5;
     double visualFilteredYCm_ = 0.0;
     LiveCameraPaper liveCam_{};

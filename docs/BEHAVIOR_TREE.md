@@ -94,7 +94,7 @@ stateDiagram-v2
 
 ## 5. Subtree Specifications
 
-### 5.1 Subtree A — 4-Phase Closed-Loop Visual Servoing (`computeVisualAlignStep`)
+### 5.1 Subtree A — 5-Phase Closed-Loop Visual Servoing (`computeVisualAlignStep`)
 Activated automatically inside `APPROACHING_PAPER` whenever `liveCam_` is fresh (`≤ 1.20 s`), `xCm ≤ 55 cm`, and `|yCm| ≤ 32 cm` (and standalone in `VISUAL_PICK_TEST` even before SLAM initializes):
 
 | Phase | Condition (Guard) | Action Command | Exit Criterion |
@@ -103,7 +103,8 @@ Activated automatically inside `APPROACHING_PAPER` whenever `liveCam_` is fresh 
 | **1. Coarse Rotate** | Not yaw-aligned AND (`x > 30 cm` OR `|y| > 6.5 cm`) | $\omega = \text{clamp}(-7y, \pm 84)$, min `52` | `|y| ≤ 2.0 cm` (hysteresis exit `> 3.5 cm`) |
 | **2. Coupled Approach** | `|x - 12.5| > 1.0 cm` | $v_x = 9(x-12.5)$ `[52..88]`, $v_y = -15y$ (`±68` if `|y| > 0.6 cm`) | `|x - 12.5| ≤ 1.0 cm` |
 | **3. Fine Center Strafe** | `|y| > 0.8 cm` OR `|y_raw| > 1.1 cm` | Pure strafe $v_y = -15y$ `[56..76]`, `vx = ω = 0` | Both filtered `≤ 0.8 cm` AND raw `≤ 1.1 cm` |
-| **4. Settle & Pick** | Inside `±1.0 × ±0.8 cm` box | Hold `(0, 0, 0)` for `0.45 s` | Trigger `PICK_UP` with `dist = clamp(x, 8..21 cm)` |
+| **4. Center Lock Settle** | Inside `±1.0 × ±0.8 cm` box | Hold `(0, 0, 0)` for `0.45 s` | Lock `dist = clamp(x, 8..21 cm)` & enter Phase 5 |
+| **5. Pre-Pick +1.0 cm Creep** | Locked center | Creep forward `vx = 52` until `Δx ≥ 1.0 cm` (blind fallback `0.30 s`, timeout `1.50 s`), then brake settle `0.25 s` | Trigger `PICK_UP` with locked `dist` |
 
 ### 5.2 Subtree B — Hardware Arm Handshake & Retries (PC ↔ ESP32 ↔ RP2350)
 When `autoSimArm == false` (real robot mode):

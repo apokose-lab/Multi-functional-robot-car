@@ -56,6 +56,18 @@ RoomCoverageMission::RoomCoverageMission()
 {
 }
 
+void RoomCoverageMission::resetVisualAlignState()
+{
+    visualYawAligned_ = false;
+    visualSettleStartSec_ = -1.0;
+    visualPrePickActive_ = false;
+    visualPrePickDone_ = false;
+    visualPrePickStartXCm_ = visualPickDistCm_;
+    visualPrePickLockedDistCm_ = visualPickDistCm_;
+    visualPrePickStartSec_ = -1.0;
+    visualPrePickSettleStartSec_ = -1.0;
+}
+
 void RoomCoverageMission::resetAll(Vec2 homeBase)
 {
     stage_ = MissionStage::IDLE;
@@ -69,8 +81,7 @@ void RoomCoverageMission::resetAll(Vec2 homeBase)
     currentSearchTarget_.reset();
     activeArmTask_ = {};
     standaloneVisualPick_ = false;
-    visualYawAligned_ = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlignState();
     liveCam_ = {};
     visualPickStatus_ = "Idle";
 }
@@ -79,8 +90,7 @@ void RoomCoverageMission::startCleanRoomMission()
 {
     stage_ = MissionStage::SEARCHING_ROOM;
     standaloneVisualPick_ = false;
-    visualYawAligned_ = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlignState();
     currentSearchTarget_.reset();
     activeArmTask_ = {};
     visualPickStatus_ = "SLAM Room Sweep";
@@ -90,8 +100,7 @@ void RoomCoverageMission::startVisualPickTest()
 {
     stage_ = MissionStage::VISUAL_PICK_TEST;
     standaloneVisualPick_ = true;
-    visualYawAligned_ = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlignState();
     currentSearchTarget_.reset();
     activeArmTask_ = {};
     visualPickStatus_ = "Waiting for paper in camera...";
@@ -103,8 +112,7 @@ void RoomCoverageMission::stopImmediate()
     manualCmd_ = {};
     activeArmTask_ = {};
     standaloneVisualPick_ = false;
-    visualYawAligned_ = false;
-    visualSettleStartSec_ = -1.0;
+    resetVisualAlignState();
     currentSearchTarget_.reset();
     visualPickStatus_ = "Stopped";
 }
@@ -114,6 +122,7 @@ void RoomCoverageMission::commandGoToPoint(Vec2 targetWorldMm)
     clickGoal_ = targetWorldMm;
     stage_ = MissionStage::CLICK_GOAL;
     standaloneVisualPick_ = false;
+    resetVisualAlignState();
     activeArmTask_ = {};
 }
 
@@ -121,6 +130,7 @@ void RoomCoverageMission::commandReturnToBase()
 {
     activePaperIdx_ = -1;
     standaloneVisualPick_ = false;
+    resetVisualAlignState();
     activeArmTask_ = {};
     stage_ = MissionStage::RETURNING_TO_BASE;
 }
@@ -130,6 +140,7 @@ void RoomCoverageMission::setManualDrive(DriveCmd cmd)
     manualCmd_ = cmd;
     stage_ = MissionStage::MANUAL_WASD;
     standaloneVisualPick_ = false;
+    resetVisualAlignState();
     activeArmTask_ = {};
 }
 
@@ -228,15 +239,74 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
     DriveCmd cmd{};
     cmd.closeApproach = true;
 
-    constexpr double CAM_STALE_SEC    = 0.65;
-    constexpr double Y_COARSE_ENTER   = 2.0;  // Enter approach once within +-2.0 cm when far
-    constexpr double Y_COARSE_EXIT    = 3.5;  // Re-rotate only if far and drifted > 3.5 cm
-    constexpr double X_ALIGN_TOL_CM   = 1.0;  // Tight forward distance tolerance (+-1.0 cm)
-    constexpr double Y_FINE_LOCK_CM   = 0.8;  // Strict lateral center lock before PICK (+-0.8 cm!)
-    constexpr double Y_RAW_GUARD_CM   = 1.1;  // Raw frame check prevents EMA lag from triggering off-center PICK
-    constexpr double SETTLE_REQ_SEC   = 0.45;
+    constexpr double CAM_STALE_SEC         = 0.65;
+    constexpr double Y_COARSE_ENTER        = 2.0;  // Enter approach once within +-2.0 cm when far
+    constexpr double Y_COARSE_EXIT         = 3.5;  // Re-rotate only if far and drifted > 3.5 cm
+    constexpr double X_ALIGN_TOL_CM        = 1.0;  // Tight forward distance tolerance (+-1.0 cm)
+    constexpr double Y_FINE_LOCK_CM        = 0.8;  // Strict lateral center lock before PICK (+-0.8 cm!)
+    constexpr double Y_RAW_GUARD_CM        = 1.1;  // Raw frame check prevents EMA lag from triggering off-center PICK
+    constexpr double SETTLE_REQ_SEC        = 0.45;
+    constexpr double PRE_PICK_FWD_CM       = 1.0;  // Extra forward advance (cm) right before extending arm
+    constexpr double PRE_PICK_TIMEOUT_SEC  = 1.50; // Safety cap if blocked or slipping
+    constexpr double PRE_PICK_BLIND_SEC    = 0.30; // Timed fallback if paper enters close-range camera blind spot
+    constexpr double PRE_PICK_SETTLE_SEC   = 0.25; // Brief brake settle after +1.0 cm creep before arm extends
 
-    if (!liveCam_.valid || (nowSec - liveCam_.updatedAtSec > CAM_STALE_SEC))
+    const bool camFresh = liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= CAM_STALE_SEC);
+
+    // Phase 5: Alignment already locked -> creep forward +1.0 cm, stop to settle, then trigger Arm PICK!
+    if (visualPrePickActive_)
+    {
+        if (!visualPrePickDone_)
+        {
+            const double elapsed = nowSec - visualPrePickStartSec_;
+            const double movedCm = camFresh ? (visualPrePickStartXCm_ - visualFilteredXCm_) : 0.0;
+            const bool reachedByCam   = camFresh && (movedCm >= PRE_PICK_FWD_CM);
+            const bool reachedByBlind = !camFresh && (elapsed >= PRE_PICK_BLIND_SEC);
+            const bool timedOut       = elapsed >= PRE_PICK_TIMEOUT_SEC;
+
+            if (reachedByCam || reachedByBlind || timedOut)
+            {
+                visualPrePickDone_ = true;
+                visualPrePickSettleStartSec_ = nowSec;
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "Crept +%.1fcm, braking before PICK...",
+                              camFresh ? std::max(0.0, movedCm) : PRE_PICK_FWD_CM);
+                visualPickStatus_ = buf;
+                return {};
+            }
+
+            const int creepPwm = std::min(52, std::max(48, tuning.approachSpeedPwm));
+            cmd.vx = creepPwm;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "Pre-pick fwd +%.1f/%.1fcm (x=%.1fcm)",
+                          std::max(0.0, movedCm), PRE_PICK_FWD_CM, visualFilteredXCm_);
+            visualPickStatus_ = buf;
+            return cmd;
+        }
+
+        const double brakeSettledSec = nowSec - visualPrePickSettleStartSec_;
+        if (brakeSettledSec >= PRE_PICK_SETTLE_SEC)
+        {
+            outReadyToPick = true;
+            // Send the locked pre-creep distance so the +1.0 cm chassis advance moves the gripper +1.0 cm deeper onto the paper
+            outLockedDistCm = visualPrePickLockedDistCm_;
+            visualPrePickActive_ = false;
+            visualPrePickDone_ = false;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "Fwd +%.1fcm OK! Sending Arm PICK (%.1fcm)",
+                          PRE_PICK_FWD_CM, outLockedDistCm);
+            visualPickStatus_ = buf;
+            return {};
+        }
+
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Pre-pick settle %.2fs (dist=%.1fcm)",
+                      brakeSettledSec, visualPrePickLockedDistCm_);
+        visualPickStatus_ = buf;
+        return {};
+    }
+
+    if (!camFresh)
     {
         visualSettleStartSec_ = -1.0;
         visualPickStatus_ = "Waiting for paper in camera...";
@@ -315,7 +385,8 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
         return cmd;
     }
 
-    // Phase 4: Both x (+-1.0 cm) and y (+-0.8 cm) are tightly locked -> hold stopped 0.45s to settle, then PICK!
+    // Phase 4: Both x (+-1.0 cm) and y (+-0.8 cm) are tightly locked -> hold stopped 0.45s to settle,
+    // then transition to Phase 5 (advance forward +1.0 cm right before extending the arm)!
     if (visualSettleStartSec_ < 0.0)
     {
         visualSettleStartSec_ = nowSec;
@@ -323,13 +394,19 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(
     const double settledSec = nowSec - visualSettleStartSec_;
     if (settledSec >= SETTLE_REQ_SEC)
     {
-        outReadyToPick = true;
+        visualPrePickActive_ = true;
+        visualPrePickDone_ = false;
+        visualPrePickStartXCm_ = xCm;
         // Clamp final pick distance to verified ServoArm IK workspace [8..21 cm] with xOffsetCm=5cm
-        outLockedDistCm = std::clamp(xCm, 8.0, 21.0);
+        visualPrePickLockedDistCm_ = std::clamp(xCm, 8.0, 21.0);
+        visualPrePickStartSec_ = nowSec;
+        visualPrePickSettleStartSec_ = -1.0;
+        cmd.vx = std::min(52, std::max(48, tuning.approachSpeedPwm));
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Centered! Sending Arm PICK (%.1fcm, y=%+.1f)", outLockedDistCm, yCm);
+        std::snprintf(buf, sizeof(buf), "Aligned! Advancing +%.1fcm before PICK (x=%.1f, y=%+.1f)",
+                      PRE_PICK_FWD_CM, xCm, yCm);
         visualPickStatus_ = buf;
-        return {};
+        return cmd;
     }
 
     char buf[96];
@@ -346,8 +423,7 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
     if (stage_ == MissionStage::WAITING_ARM_PICKUP)
     {
         activeArmTask_ = {};
-        visualYawAligned_ = false;
-        visualSettleStartSec_ = -1.0;
+        resetVisualAlignState();
 
         if (standaloneVisualPick_)
         {
@@ -882,8 +958,9 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(
             // When real calibrated camera sees a paper within close visual-servoing range (<= 55 cm),
             // use closed-loop Mecanum camera alignment (rotate/approach/strafe y->0, x->target) for mm-accurate pickup!
             const bool useLiveVisualServo =
-                liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 1.20) &&
-                (liveCam_.xCm <= 55.0) && (std::abs(liveCam_.yCm) <= 32.0);
+                visualPrePickActive_ ||
+                (liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 1.20) &&
+                 (liveCam_.xCm <= 55.0) && (std::abs(liveCam_.yCm) <= 32.0));
 
             if (useLiveVisualServo)
             {

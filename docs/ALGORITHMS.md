@@ -201,12 +201,13 @@ Regularization $\lambda \in \{10^{-3}, 10^{-2}, 0.05, 0.2, 1.0\}$ is automatical
 - **Current Deployed Calibration (`camera_calibration.json`, 11 points, `H+poly2(lam=1)`):**
   - **Mean fit error:** `0.505 cm` | **Max fit error:** `0.908 cm` | **LOO-CV mean error:** `1.292 cm`
 
-### 8.3 4-Phase Closed-Loop Mecanum Visual Servoing
+### 8.3 5-Phase Closed-Loop Mecanum Visual Servoing
 When a paper is within `x ≤ 55 cm, |y| ≤ 32 cm`, Mission Control switches from SLAM navigation to `computeVisualAlignStep()` using EMA-filtered camera coordinates ($\alpha = 0.60$, target `x = 12.5 cm`, `y = 0 cm`):
 1. **Phase 1 (Coarse Rotate):** If `x > 30 cm` or `|y| > 6.5 cm`, rotate in place ($\omega = -7y$, deadband-lifted `[52..84]`, hysteresis enter `2.0 cm` / exit `3.5 cm`).
 2. **Phase 2 (Coupled Approach + Strafe):** If `|x - 12.5| > 1.0 cm`, drive $v_x = 9(x - 12.5)$ (`[52..88]`) while simultaneously strafing $v_y = -15y$ (`±68`) whenever `|y| > 0.6 cm`.
 3. **Phase 3 (Fine Pure Strafe):** At pickup distance, pure sideways strafe ($v_y = -15y$, `[56..76]`) until **both** filtered `|y| ≤ 0.8 cm` AND raw `|y_raw| ≤ 1.1 cm` (prevents EMA lag from triggering an off-center grasp).
-4. **Phase 4 (Settle & Trigger):** Holds stopped for `0.45 s`, clamps `x ∈ [8.0, 21.0] cm`, and transmits UDP `ARM PICK`.
+4. **Phase 4 (Center Lock Settle):** Holds stopped for `0.45 s` and locks `dist = clamp(x, 8.0..21.0) cm`.
+5. **Phase 5 (Pre-Pick +1.0 cm Forward Creep & Trigger):** Advances gently forward (`vx = 52`, `vy = ω = 0`) by `+1.0 cm` via closed-loop camera `x` (with `0.30 s` blind-spot fallback and `1.50 s` timeout), brakes and settles for `0.25 s`, then transmits UDP `ARM PICK` with the locked pre-creep distance.
 
 ---
 
