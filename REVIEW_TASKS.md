@@ -192,3 +192,17 @@ To verify on the robot / Windows:
 - Drive in all modes once (open loop, ESP PID, driver PID) after flashing the Brain; T2.2 should not change anything.
 - Windows: pc-controller builds without warnings; `--no-browser` suppresses the browser.
 - Publish the `best.pt` GitHub Release and replace `<RELEASE_URL>` in `README.md` and `python_vision/README.md`.
+
+### Phase 3 (tag `phase-3-done`)
+
+Done: T3.1, T3.2, T3.3, T3.4 (a–d and the `lib_ignore` clean-up), T3.5, T3.6, T3.7a, T3.8, T3.9. Skipped: T3.7 (vision client cannot run here), T3.10 (needs a Linux/Windows run; findings recorded in the task).
+
+Builds and tests at the end of the phase: Brain, Motion, Camera build with 0 warnings on the pinned platforms (espressif32 8.0.0, RP2350 platform 5d4561a); pc-controller 0 warnings; `--glass-test` passes; `--headless-test` identical to the baseline (plus the non-Windows warning line); `pio test -e native` 28/28 in 5 suites; `py_compile` OK. `ctest` runs both PC self-tests (headless fails on macOS as in the baseline).
+
+Found while writing tests, not fixed: `ScanReceiver` can stay misaligned after a dropped LiDAR UART byte (see `test/test_lidar_protocol`).
+
+To verify on the robot / Windows:
+- Flash Brain and Motion together (T3.2 UART version byte); a mismatched pair does not drive.
+- Arm pick and drop from the PC mission (T3.1 named arm fields, same bytes on the wire).
+- Windows: pc-controller builds with the new include paths; `ctest -C Release` (or the config used) runs both self-tests and both pass; dashboard and REST routes work (T3.8 moved them).
+- Windows: `pip install -r python_vision/requirements.txt` (CUDA wheels if used) and run `yolo_camera.py --camera-url ...`.
