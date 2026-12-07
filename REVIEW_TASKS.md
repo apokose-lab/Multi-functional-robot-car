@@ -5,7 +5,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 
 ## Phase 0 — Baseline
 
-- [ ] T0.1 Build every target and run both PC tests. Record the results (warnings count, pass/fail) at the bottom of this file under "Baseline". Change nothing else.
+- [x] T0.1 Build every target and run both PC tests. Record the results (warnings count, pass/fail) at the bottom of this file under "Baseline". Change nothing else.
 
 ## Phase 1 — Safety and hardware bugs
 
@@ -60,7 +60,21 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 
 ## Baseline
 
-(filled in by T0.1)
+Recorded 2026-12-07 on commit 68aacd4, macOS development machine (not the Windows target), clean builds.
+
+Toolchain: PlatformIO Core 6.2.0, espressif32 8.0.0, raspberrypi platform 1.20.0+sha.5d4561a (maxgerhardt git), CMake 4.5.1, Apple clang 21.0.0, Python 3.13.7.
+
+| Target | Command | Result | Warnings |
+|---|---|---|---|
+| Brain | `pio run -e esp32s3_brain` | SUCCESS (RAM 16.8 %, Flash 73.4 %) | 0 |
+| Motion | `pio run -e motion2350_pro` | SUCCESS (RAM 2.9 %, Flash 1.7 %) | 0 |
+| Camera | `pio run -e esp32s3_camera` | SUCCESS (RAM 17.2 %, Flash 15.6 %) | 0 |
+| PC | `cmake -S pc-controller -B pc-controller/build && cmake --build pc-controller/build` | SUCCESS | 13 (all `-Wunused-*`: `openBrowser`, `xorChecksum`, `ensureWinsock`, 10 unused private fields used only by the `_WIN32` code paths) |
+| PC test | `robot_cleaner_pc --glass-test` | PASS (exit 0) | — |
+| PC test | `robot_cleaner_pc --headless-test` | **FAIL (exit 1)**, deterministic over 3 runs: `Timed out at stage=RETURNING_TO_BASE coverage=86.1987% collected=3` (pass needs MISSION_COMPLETE and >= 4 papers) | — |
+| Python | `python3 -m py_compile python_vision/yolo_camera.py` | OK | — |
+
+The firmware warning count is from the PlatformIO default flags (no `-Wall`).
 
 ## Answers (2026-12-07)
 
