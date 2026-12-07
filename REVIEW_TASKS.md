@@ -164,3 +164,20 @@ Sistemin tamamı Windows PC üzerinde çalışıyor: Mission Control, SLAM ve g�
 - T1.4 `encraw`: open-loop PWM 80/255, 600 ms per motor, 300 ms pause, wheels off the ground.
 - T1.5: the anti-deadlock corner-escape nudge is disabled while LiDAR is stale.
 - T1.9: UDP arm action 2 (drop) also uses the height in `vy` when it is > 0, so serial `drop <dist> <height>` keeps working through `startArmHook`.
+
+## Phase summaries
+
+### Phase 1 (tag `phase-1-done`)
+
+Done: T1.1, T1.2, T1.3, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10. Partial: T1.4 (`encraw` added; auto-flip removal left open on purpose until measured on the robot).
+
+Builds and tests at the end of the phase (macOS dev machine): Brain, Motion and Camera build with 0 warnings; pc-controller builds; `--glass-test` passes; `--headless-test` output is identical to the baseline (still the known macOS failure, see Baseline); `pio test -e native` 3/3 pass; `py_compile` OK. The `_WIN32` HTTP code changed in T1.7 was not compiled (no Windows toolchain here).
+
+To verify on the robot / Windows:
+- Create `lib/RobotSecrets/RobotSecrets.h` with the real credentials before flashing Brain and Camera (rotate the old password first).
+- Flash Motion: gripper works on GP4; M1 encoder counts on GP28/GP29; run `encraw` with the wheels off the ground and report the four lines.
+- Flash Brain: unplug the LiDAR while driving; back and spin are blocked, speed is capped, dashboard shows "LiDAR stale".
+- 250 ms drive watchdog: no false stops over Wi-Fi during a normal mission.
+- Serial arm commands (`pick 18`, `drop 16 5`, `park`, `open`, `close`, `off`, `stop`) on the Brain console.
+- Camera: boot with the hotspot off; the board restarts after the retries and streams once the hotspot is on.
+- Windows: pc-controller builds; dashboard at http://127.0.0.1:8080 works; `--lan` makes it reachable from another host.
