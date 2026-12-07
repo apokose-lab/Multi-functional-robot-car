@@ -10,22 +10,22 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 ## Phase 1 — Safety and hardware bugs
 
 - [ ] T1.1 `[BEHAVIOUR]` Wi-Fi credentials out of code. `src/ESP32_Brain/FastUdpLink.h` and `src/ESP32_Camera/main.cpp` hard-code SSID/password. Create `lib/RobotSecrets/RobotSecrets.example.h` (placeholders) and make both targets include `RobotSecrets.h`; add `lib/RobotSecrets/RobotSecrets.h` to `.gitignore`; fail the build with a clear `#error` if it is missing. Update README setup steps. (The human rotates the real password and cleans git history; you do not.)
-- [ ] T1.2 `[ASK]` `[BEHAVIOUR]` Pin conflict on Motion 2350 Pro: GP4 is both `ServoArm::PIN_J4_GRIP` and `ENC_A[0]` in `lib/MotorPID/MotorPID.cpp`; GP5–GP7 (servo ports) are also used as encoder inputs. Ask the human which GPIOs the M1/M2 encoders are physically wired to. Then move all Motion 2350 pin numbers into one `lib/MotorPID/MotionPins.h` (or similar) and add `static_assert`s that no pin is used twice.
+- [ ] T1.2 `[BEHAVIOUR]` Pin conflict on Motion 2350 Pro: GP4 is both `ServoArm::PIN_J4_GRIP` and `ENC_A[0]` in `lib/MotorPID/MotorPID.cpp`. Answered: M1 encoder is physically on GP28/GP29 (code says GP4/GP5); GP4 stays the gripper; no other pin changes. Move all Motion 2350 pin numbers into `lib/MotorPID/MotionPins.h` and add `static_assert`s that no pin is used twice. Note the GP29/VIN issue in `MotionPins.h` and in README "Known issues".
 - [ ] T1.3 `[BEHAVIOUR]` `median3()` in `src/ESP32_Brain/AsyncUltrasonic.h` returns the minimum for some orders, e.g. `(3,1,0) -> 0` instead of 1. Replace with `std::max(std::min(a, b), std::min(std::max(a, b), c))`. Add a unit test (see T3.5).
-- [ ] T1.4 `[ASK]` `[BEHAVIOUR]` Encoder polarity is auto-flipped at runtime in two places: `MotorPID::update()` (`wrongSignTicks_`) and `SmartWheelController::observeEncoderHealthAndPolarity()` (`invertVotes_`). Remove both auto-flips. Ask the human for the fixed per-wheel encoder signs (current `encDir_` default is `{1,1,1,-1}`) and store them as constants. If a wrong sign is detected, stop that motor and report it in telemetry instead of flipping.
+- [ ] T1.4 `[BEHAVIOUR]` (partial: add the `encraw` diagnostic on the Motion USB console; do NOT remove the auto-flips yet, the human decides after measuring on the robot) Encoder polarity is auto-flipped at runtime in two places: `MotorPID::update()` (`wrongSignTicks_`) and `SmartWheelController::observeEncoderHealthAndPolarity()` (`invertVotes_`). Remove both auto-flips. Ask the human for the fixed per-wheel encoder signs (current `encDir_` default is `{1,1,1,-1}`) and store them as constants. If a wrong sign is detected, stop that motor and report it in telemetry instead of flipping.
 - [ ] T1.5 `[BEHAVIOUR]` LiDAR fail-open: in `buildClearances()` (`src/ESP32_Brain/main.cpp`) stale LiDAR leaves all directions at 9999 mm, and the back has no ultrasonic. When LiDAR is stale: treat `backMm` and `spinMm` as blocked and cap forward/side speed to a named constant (ask the human for the value; propose 60). Add a `SAFETY_LIDAR_STALE` bit to `safetyFlags` and show it in the PC dashboard.
 - [ ] T1.6 `[BEHAVIOUR]` Remove `NET_FLAG_BYPASS_SAFETY` from the Brain firmware (the PC never sends it).
 - [ ] T1.7 `[BEHAVIOUR]` PC HTTP API (`pc-controller/UdpAndWebServer.cpp`) binds `INADDR_ANY` and sends `Access-Control-Allow-Origin: *`. Default to `127.0.0.1`; add a `--lan` command-line flag to bind all interfaces; remove the wildcard CORS header. Update `pc-controller/README.md` (the Python vision client uses localhost, so it keeps working).
 - [ ] T1.8 `[ASK]` `[BEHAVIOUR]` Command watchdog: Brain uses 900 ms (`REMOTE_WATCHDOG_MS`), Motion uses 350 ms. Ask the human how often the PC sends DRIVE packets, then set the Brain value to about 3x that period (likely 250–300 ms) as a named constant.
-- [ ] T1.9 Serial-console arm commands in `handleSerialCommands()` must go through the same path as UDP arm commands (`startArmHook`) so `MODE_ARM_ACTION` is set consistently.
-- [ ] T1.10 Camera firmware: when Wi-Fi or camera init fails, `setup()` returns and the board idles forever. Retry with back-off and call `ESP.restart()` after a limit.
+- [ ] T1.9 `[BEHAVIOUR]` Serial-console arm commands in `handleSerialCommands()` must go through the same path as UDP arm commands (`startArmHook`) so `MODE_ARM_ACTION` is set consistently.
+- [ ] T1.10 `[BEHAVIOUR]` Camera firmware: when Wi-Fi or camera init fails, `setup()` returns and the board idles forever. Retry with back-off and call `ESP.restart()` after a limit.
 
 ## Phase 2 — Remove dead and duplicate material
 
 - [ ] T2.1 Delete `lib/Ultrasonic/` (not included anywhere; replaced by `AsyncUltrasonic`). Delete `lib/README` (PlatformIO template text).
-- [ ] T2.2 `MecanumKinematics` is included by `WheelControl.h` but never used; `WheelControl.h` re-implements the same kinematics (and `MAX_RPM` differs: 120 vs 110). Reduce `lib/MecanumKinematics` to the pure kinematics + normalisation function, make `SmartWheelController` call it, and remove the unused maneuver API. Update `DRIVETRAIN_GUIDE.md` to describe what the code actually does.
+- [ ] T2.2 `[BEHAVIOUR]` `MecanumKinematics` is included by `WheelControl.h` but never used; `WheelControl.h` re-implements the same kinematics (and `MAX_RPM` differs: 120 vs 110; keep 110, the value currently used). Reduce `lib/MecanumKinematics` to the pure kinematics + normalisation function, make `SmartWheelController` call it, and remove the unused maneuver API. Update `DRIVETRAIN_GUIDE.md` to describe what the code actually does.
 - [ ] T2.3 Remove `.DS_Store` from git (`git rm --cached`) and add it to the root `.gitignore`. Clean the root `.gitignore` (stale `ESP32_Brain/.pio/`, `Arduino_Motor/.pio/`, unused `include/secrets.h`, duplicate `compile_commands.json`).
-- [ ] T2.4 Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
+- [ ] T2.4 `[BEHAVIOUR]` Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
 - [ ] T2.5 Rename `lib/LIDAR-C1/LIdarSectors.cpp` to `LidarSectors.cpp` (`git mv`).
 - [ ] T2.6 `[ASK]` STL files: ask the human whether `ULTRASONIC SENSOR MOUNT (1).stl` and `US Mount.stl` are both needed, then rename to kebab-case names without spaces and update `hardware/CAD/STL/README.md`.
 - [ ] T2.7 Strip outputs from `python_vision/training/*.ipynb` (do not change cells).
@@ -36,12 +36,17 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [ ] T3.1 Single source of truth for the UDP protocol: move `NetCommandPacket`, `NetTelemetryPacket`, scan chunk structs, flags and the XOR checksum into a host-compilable header in `lib/RobotProtocol/` (no `Arduino.h` in that header). Make `src/ESP32_Brain/FastUdpLink.h` and `pc-controller/UdpAndWebServer.h` use it (add the include path in `pc-controller/CMakeLists.txt`, like `LIDAR-C1`). Add `static_assert` sizes. Also replace the `vx`/`vy` overloading for arm distance/height with named fields only if the human agrees `[ASK]`.
 - [ ] T3.2 Add a protocol version byte to the UART packets in `lib/RobotProtocol/RobotProtocol.h` (both boards in the same commit) `[BEHAVIOUR]`.
 - [ ] T3.3 Move shared robot constants (chassis 250x200 mm, arm reach 10–21 cm, camera-to-sensor offset 12.5 cm, safety distances 220/180/190/580 mm, max RPM) into one named-constant header in `lib/` used by firmware and PC. Behaviour must not change.
-- [ ] T3.4 Split header-only implementations: `WheelControl.h`, `FastUdpLink.h` into `.h` + `.cpp` in the same folder. Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`. Move safety logic from `lib/LIDAR-C1/ObstacleAvoidance.h` into a new `lib/Safety/`. Then simplify the `lib_ignore` lists in `platformio.ini`.
+- [ ] T3.4 Split header-only implementations (one commit per sub-task), then simplify the `lib_ignore` lists in `platformio.ini`:
+  - [ ] T3.4a Split `WheelControl.h` into `.h` + `.cpp` in the same folder.
+  - [ ] T3.4b Split `FastUdpLink.h` into `.h` + `.cpp` in the same folder.
+  - [ ] T3.4c Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`.
+  - [ ] T3.4d Move safety logic from `lib/LIDAR-C1/ObstacleAvoidance.h` into a new `lib/Safety/` (update PC include paths).
 - [ ] T3.5 Add a `[env:native]` to `platformio.ini` and `test/` with unit tests for: `median3`, `LidarC1Protocol` parsers, `LidarSectorAccumulator`, `evaluateDirectionalSafety`, `PacketParser`/`DualPacketParser`. Register the two PC tests with CTest (`enable_testing()` + `add_test`).
 - [ ] T3.6 Pin versions: `platform = espressif32@<current>`, the RP2350 platform git URL with `#<commit>`, and exact versions in `python_vision/requirements.txt`. Use the versions that currently build.
+- [ ] T3.7a `[BEHAVIOUR]` Remove the hard-coded camera IP from `python_vision/yolo_camera.py`: the camera URL comes from `--camera-url` or the `ROBOT_CAMERA_URL` environment variable.
 - [ ] T3.7 Refactor `python_vision/yolo_camera.py`: split the ~600-line `main()` into small classes/functions (stream reader, detector, ground-plane mapping, mission client), replace broad `except Exception`, use `logging`. CLI arguments and behaviour unchanged.
 - [ ] T3.8 Move the HTTP route handling out of `main()` in `pc-controller/main.cpp` into its own function/file. Behaviour unchanged.
-- [ ] T3.9 Non-Windows builds of `pc-controller`: networking is silently compiled out. Add `#else #error "pc-controller networking currently supports Windows only"` or a POSIX implementation `[ASK]`.
+- [ ] T3.9 Non-Windows builds of `pc-controller`: networking is silently compiled out. Keep the Windows code as is; no POSIX implementation and no `#error`. On non-Windows the program must still build and run `--glass-test`/`--headless-test`, and print at start-up: "UDP/HTTP networking is only supported on Windows". README states that the target platform is Windows.
 
 ## Phase 4 — Presentation
 
@@ -50,9 +55,90 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [ ] T4.3 Replace bare integer codes with `enum class`: `armStatus` (0–3), `armAction` (1–7), and turn `startArmHook`'s `if/else` chain into a `switch`.
 - [ ] T4.4 README: fix every mismatch — `best.pt` statement, credentials statement, "SLAM Completed" vs "Future Improvements", Windows PC vs MacBook, three (not two) microcontrollers, folder tree (`Flowcharts/`, `pc-controller/`, `DRIVETRAIN_GUIDE.md`), PC build steps, embed `Flowcharts/system_architecture.drawio.svg`. `[ASK]` contributor names and licence.
 - [ ] T4.5 `[ASK]` Add a wiring/pin table and power diagram section (the human provides the facts; you format them).
-- [ ] T4.6 Add `LICENSE` (licence chosen by the human) and a short `CONTRIBUTING.md` (branch naming, commit format, build/test commands).
+- [ ] T4.6 Add a short `CONTRIBUTING.md` (no `LICENSE` file, by decision of the human) (branch naming, commit format, build/test commands).
 - [ ] T4.7 Add `.github/workflows/ci.yml`: build the three PlatformIO envs, run `pio test -e native`, build `pc-controller` on `windows-latest` and run its tests.
 
 ## Baseline
 
 (filled in by T0.1)
+
+## Answers (2026-12-07)
+
+Answers from the human to the `[ASK]` questions and the risk review, recorded verbatim (Turkish).
+
+### Genel
+
+Sistemin tamamı Windows PC üzerinde çalışıyor: Mission Control, SLAM ve görüntü işleme (yolo_camera.py). Mac hedef platform değil. Mevcut mimariyi ve davranışı Windows'a göre koru. Ben şu an Mac'te çalışıyorum, ama bu sadece geliştirme ortamı.
+
+### Gerçek pin bağlantıları (fiziksel kablolama, doğrulanmış)
+
+- UART1 115200: ESP32 GPIO43 (TX) -> Motion GP17 (RX); ESP32 GPIO44 (RX) <- Motion GP16 (TX); ortak GND.
+- ESP32 Brain ultrasonik: Front TRIG=9 ECHO=6; Left TRIG=4 ECHO=5; Right TRIG=8 ECHO=10. Buzzer GPIO11. LiDAR UART GPIO15/16 (koddaki mevcut RX/TX ataması doğru, değiştirme). USB-CDC GPIO19/20.
+- Motion 2350 motorlar {ileri, geri}: M1 FL GP14,GP15; M2 FR GP13,GP12; M3 RL GP10,GP11; M4 RR GP8,GP9. Buzzer GP22.
+- Motion 2350 enkoderler {A, B}: M1 FL GP28,GP29; M2 FR GP6,GP7; M3 RL GP18,GP19; M4 RR GP26,GP27 (işaret ters).
+- Servolar: GP0 J1_S1 taban sol (SER0049); GP1 J1_S2 taban sağ (SER0049, 180-açı ters); GP2 J2 dirsek (SER0049); GP3 J3 bilek (MG90S); GP4 J4 gripper (MG90S).
+
+### T1.2 pinler [BEHAVIOUR]
+
+1-3. Yukarıdaki tablo esas. Koddaki tek fark: lib/MotorPID/MotorPID.cpp içinde M1 enkoderi GP4/GP5 tanımlı, gerçekte GP28/GP29. Bunu düzelt; GP4 gripper'da kalsın. Diğer pin numaralarını değiştirme. Motion 2350'nin tüm pinlerini MotionPins.h içinde topla, static_assert ile çakışma kontrolü ekle (artık çakışma yok, assert aktif olsun). GP29 kart üzerinde VIN ölçüm devresine bağlı; M1 B fazı güvenilir okunmayabilir. Bunu MotionPins.h'de yorum olarak ve README "Known issues" bölümünde belirt. Commit mesajına "Motion 2350 yeniden flaşlanmalı, gripper ve M1 enkoderi robotta test edilmeli" notu ekle.
+
+### T1.4 enkoder yönleri
+
+4. Gerçek işaretler {1,1,1,-1} (M4 ters), ama M1 yanlış pinden okunduğu için robotta henüz doğrulanmadı. Otomatik çevirmeyi şimdilik KALDIRMA. Motion 2350'nin USB konsoluna "encraw" teşhis komutu ekle: her motoru sırayla kısa süre ileri çalıştırsın, ham enkoder sayımını yazdırsın. Robotta ölçünce otomatik çevirmeyi kaldırma kararını vereceğim. T1.4'ün kalanını açık bırak.
+5. Mevcut eşiği (4 tick) koru.
+
+### T1.5
+
+6. 60, vx/vy/omega ile aynı birim (0-255 komut değeri). Adı LIDAR_STALE_SPEED_CAP olsun.
+7. Mevcut 650 ms eşiğini kullan, adlandırılmış sabit yap.
+
+### T1.8
+
+8. 250 ms (40 Hz'de yaklaşık 10 kayıp paket, Motion'ın 350 ms'sinin altında).
+
+### T2.6
+
+9. İki ultrasonik STL dosyası da kalsın. Sadece adlarını boşluksuz kebab-case yap (örn. ultrasonic-sensor-mount.stl ve us-mount.stl) ve hardware/CAD/STL/README.md'yi güncelle.
+
+### T2.8
+
+10. (c) GitHub Release asset. Dosyayı git'ten kaldır, README'ye indirme adımını yaz (link için yer tutucu bırak, release'i ben oluşturacağım).
+
+### T3.1
+
+11. Evet, armDistanceMm ve armHeightMm alanlarını kullan, firmware ve PC aynı commit'te.
+
+### T3.9
+
+12. POSIX implementasyonu YAZMA, Windows kodu olduğu gibi kalsın. #error da EKLEME. Windows dışında program derlensin ve testler (--glass-test, --headless-test) çalışsın, ama başlangıçta açık bir uyarı versin: "UDP/HTTP networking is only supported on Windows". README'de hedef platformun Windows olduğunu yaz.
+
+### T4.4 / T4.6
+
+13. Katkıda bulunanlar bölümüne isim ekleme; mevcut README'deki "Contributors" bölümünü olduğu gibi bırak.
+14. LICENSE dosyası EKLEME. T4.6'da sadece CONTRIBUTING.md'yi yap, lisans kısmını atla.
+15. Mission Control, SLAM ve görüntü işleme aynı Windows PC'de çalışıyor. python_vision/README.md içindeki "MacBook / Apple MPS" ifadelerini Windows'a göre düzelt (CUDA varsa CUDA, yoksa CPU; select_device mantığı nasılsa öyle anlat).
+16. SLAM gerçek robotta çalışıyor ve tamamlandı. README'de "Completed" kalsın; "Future Improvements" içindeki "Complete Windows PC and SLAM integration" maddesini kaldır.
+
+### T4.5
+
+17. Kablo tablosu olarak yukarıdaki pin listesini kullan (README'de veya hardware/ altında bir wiring bölümü). Güç bölümünü (batarya, LM2596, besleme dağılımı) boş şablon olarak bırak, sonra dolduracağım.
+
+### Riskli noktalar
+
+1. Katılıyorum: CI'da RobotSecrets.example.h dosyası RobotSecrets.h olarak kopyalansın.
+2. T3.9 cevabıyla çözüldü.
+3. T1.3'te düzeltme + minimal native test ekle, T3.5 bunu genişletsin.
+4. T1.9, T1.10, T2.4 ve T2.2'yi [BEHAVIOUR] olarak işaretle. MAX_RPM için şu an çalışan 110 değerini koru.
+5. Katılıyorum. Protokol değiştiren her commit mesajında "iki kart birlikte flaşlanmalı" notu olsun.
+6. T3.4a-d ayrı commit'ler olabilir.
+7. Katılıyorum, büyürse dur ve rapor et.
+8. Katılıyorum, iki adımlı git mv.
+9. Dashboard, SLAM ve Python istemcisi aynı Windows PC'de; varsayılan 127.0.0.1 doğru. --lan bayrağını yine de ekle, varsayılan kapalı olsun.
+10. Evet. Kamera URL'si --camera-url argümanından veya ROBOT_CAMERA_URL ortam değişkeninden gelsin, koddaki IP'yi kaldır.
+11. CLAUDE.md değişikliğini ayrı bir "docs:" commit'i olarak sen yap.
+
+### Decisions taken during planning (approved with the Phase 0/1 plan)
+
+- T1.4 `encraw`: open-loop PWM 80/255, 600 ms per motor, 300 ms pause, wheels off the ground.
+- T1.5: the anti-deadlock corner-escape nudge is disabled while LiDAR is stale.
+- T1.9: UDP arm action 2 (drop) also uses the height in `vy` when it is > 0, so serial `drop <dist> <height>` keeps working through `startArmHook`.
