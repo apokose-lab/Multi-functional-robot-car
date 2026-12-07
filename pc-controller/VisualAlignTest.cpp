@@ -197,6 +197,55 @@ bool runLookAroundTests()
     ok &= offsetOk;
     return ok;
 }
+// Standalone visual pick with grasp verification (K3). The simulated grasp fails for
+// the first failedGrasps pick attempts (the paper stays on the floor).
+bool runGraspScenario(const char* name, int failedGrasps, int expectPicks, int expectCollected)
+{
+    FastSlam2D           slam;
+    HolonomicNavigator   nav;
+    RoomCoverageMission  mission;
+    VirtualRoomSimulator sim;
+    MotionTuning         tuning{};
+    const Vec2           paper{380.0, -60.0};
+    sim.clearPapers();
+    sim.addVirtualPaper(paper);
+    sim.setCameraLatencySec(kDetectionDelaySec);
+    mission.setAutoSimulateArm(true);
+    mission.startVisualPickTest();
+
+    int  picks       = 0;
+    bool wasPicking  = false;
+    bool sawRelease  = false;
+    for (double t = 0.0; t < 60.0 && mission.stage() != MissionStage::IDLE; t += kDt)
+    {
+        for (const auto& det : sim.pollLiveCamera(t, mission.cameraConfig()))
+        {
+            mission.reportLiveCameraPaper(det.xCm, det.yCm, 0.95, t, det.captureSec);
+        }
+        const auto step    = mission.update(slam, nav, slam.pose(), tuning, t);
+        const bool picking = mission.stage() == MissionStage::WAITING_ARM_PICKUP;
+        if (picking && !wasPicking) ++picks;
+        wasPicking = picking;
+        sawRelease |= mission.stage() == MissionStage::WAITING_ARM_RELEASE;
+        if (picking && picks > failedGrasps)
+        {
+            const auto   task = mission.currentArmTask();
+            const Pose2D p    = sim.truePose();
+            sim.notifyPickupAt({p.x + std::cos(p.yaw) * task.targetForwardMm,
+                                p.y + std::sin(p.yaw) * task.targetForwardMm});
+        }
+        int16_t                     rpm[4]{};
+        uint16_t                    us[3]{};
+        std::vector<RawLidarSample> scan;
+        sim.step(step.drive, kDt, rpm, us, scan);
+    }
+    const bool ok = mission.stage() == MissionStage::IDLE && picks == expectPicks &&
+                    mission.collectedCount() == expectCollected && sawRelease == (failedGrasps > 0);
+    std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << ": picks=" << picks << " collected="
+              << mission.collectedCount() << " released=" << (sawRelease ? "yes" : "no") << " ("
+              << mission.visualPickStatus() << ")\n";
+    return ok;
+}
 } // namespace
 
 // Stop-and-look visual alignment against the simulator with a 200 ms detection delay,
@@ -214,6 +263,9 @@ int runVisualAlignTest()
     bool ok = true;
     for (const auto& sc : scenarios) ok &= runScenario(sc);
     ok &= runLookAroundTests();
+    ok &= runGraspScenario("grasp OK", 0, 1, 1);
+    ok &= runGraspScenario("grasp fails once, re-align, OK", 1, 2, 1);
+    ok &= runGraspScenario("grasp fails twice, give up", 2, 2, 0);
     std::cout << (ok ? "[ALIGN-TEST] PASS\n" : "[ALIGN-TEST] FAIL\n");
     return ok ? 0 : 1;
 }

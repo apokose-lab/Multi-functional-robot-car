@@ -33,6 +33,10 @@ const char* stageDisplayName(MissionStage st)
             return "Room 100% Inspected & Cleaned!";
         case MissionStage::VISUAL_PICK_TEST:
             return "Visual Align & Pick (Camera Servo)";
+        case MissionStage::VERIFYING_PICK:
+            return "Checking Grasp (Camera)";
+        case MissionStage::WAITING_ARM_RELEASE:
+            return "Grasp Failed: Opening & Parking Arm";
     }
     return "Unknown";
 }
@@ -61,6 +65,10 @@ const char* stageCodeStr(MissionStage st)
             return "MISSION_COMPLETE";
         case MissionStage::VISUAL_PICK_TEST:
             return "VISUAL_PICK_TEST";
+        case MissionStage::VERIFYING_PICK:
+            return "VERIFYING_PICK";
+        case MissionStage::WAITING_ARM_RELEASE:
+            return "WAITING_ARM_RELEASE";
     }
     return "UNKNOWN";
 }
@@ -82,6 +90,7 @@ void RoomCoverageMission::resetAll(Vec2 homeBase)
     standaloneVisualPick_ = false;
     resetVisualAlign();
     lookAroundActive_ = false;
+    graspRetryUsed_   = false;
     liveCam_ = {};
     liveDetections_.clear();
     visualPickStatus_     = "Idle";
@@ -93,6 +102,7 @@ void RoomCoverageMission::startCleanRoomMission()
     standaloneVisualPick_ = false;
     resetVisualAlign();
     lookAroundActive_ = false;
+    graspRetryUsed_   = false;
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "SLAM Room Sweep";
@@ -104,6 +114,7 @@ void RoomCoverageMission::startVisualPickTest()
     standaloneVisualPick_ = true;
     resetVisualAlign();
     lookAroundActive_ = false;
+    graspRetryUsed_   = false;
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "Waiting for paper in camera...";
@@ -117,6 +128,7 @@ void RoomCoverageMission::stopImmediate()
     standaloneVisualPick_ = false;
     resetVisualAlign();
     lookAroundActive_ = false;
+    graspRetryUsed_   = false;
     currentSearchTarget_.reset();
     visualPickStatus_ = "Stopped";
 }
@@ -236,6 +248,98 @@ void RoomCoverageMission::failActivePaper(const char* status)
     activePaperIdx_   = -1;
     lookAroundActive_ = false;
     visualPickStatus_ = status;
+    stage_            = MissionStage::SEARCHING_ROOM;
+}
+
+// K3: wait for fresh detections after HOLDING. If the median of them is still within
+// GRASP_VERIFY_RADIUS_CM of the locked pick position, the paper was not taken.
+void RoomCoverageMission::verifyGrasp(double nowSec)
+{
+    if (graspVerifyStartSec_ < 0.0) graspVerifyStartSec_ = nowSec;
+
+    double xCm   = 0.0;
+    double yCm   = 0.0;
+    int    count = 0;
+    if (medianDetectionSince(graspVerifyStartSec_, xCm, yCm, count))
+    {
+        if (std::hypot(xCm - lockedPickXCm_, yCm - lockedPickYCm_) <= GRASP_VERIFY_RADIUS_CM)
+        {
+            startArmRelease(nowSec);
+        }
+        else
+        {
+            acceptGrasp();
+        }
+        return;
+    }
+    if (nowSec - graspVerifyStartSec_ >= GRASP_VERIFY_TIMEOUT_SEC)
+    {
+        acceptGrasp(); // nothing seen near the pick position
+    }
+}
+
+void RoomCoverageMission::acceptGrasp()
+{
+    if (standaloneVisualPick_)
+    {
+        standaloneVisualPick_ = false;
+        ++collectedCount_;
+        visualPickStatus_ = "Picked OK! Arm HOLDING.";
+        stage_            = MissionStage::IDLE;
+        return;
+    }
+    if (activePaperIdx_ >= 0 && activePaperIdx_ < static_cast<int>(papers_.size()))
+    {
+        papers_[activePaperIdx_].state = PaperState::ACTIVE;
+        visualPickStatus_              = "Picked OK -> Returning to Base";
+        stage_                         = MissionStage::RETURNING_TO_BASE;
+        return;
+    }
+    stage_ = MissionStage::SEARCHING_ROOM;
+}
+
+void RoomCoverageMission::startArmRelease(double nowSec)
+{
+    activeArmTask_.taskId  = nextArmTaskId_++;
+    activeArmTask_.action  = ArmActionType::RELEASE;
+    activeArmTask_.paperId = (activePaperIdx_ >= 0) ? papers_[activePaperIdx_].id : -1;
+    armActionStartedSec_   = nowSec;
+    visualPickStatus_      = "Paper still on the floor after the grasp -> opening and parking arm";
+    stage_                 = MissionStage::WAITING_ARM_RELEASE;
+}
+
+// After the arm is open and parked: one more alignment for this paper, then give up.
+void RoomCoverageMission::finishArmRelease(bool success)
+{
+    if (!success)
+    {
+        // The arm is in an unknown pose; the robot must not drive on.
+        standaloneVisualPick_ = false;
+        visualPickStatus_     = "Arm release after a failed grasp failed -> stopped";
+        stage_                = MissionStage::IDLE;
+        return;
+    }
+    if (!graspRetryUsed_)
+    {
+        graspRetryUsed_   = true;
+        visualPickStatus_ = "Grasp failed -> re-aligning once more";
+        stage_            = standaloneVisualPick_ ? MissionStage::VISUAL_PICK_TEST : MissionStage::APPROACHING_PAPER;
+        return;
+    }
+    if (standaloneVisualPick_)
+    {
+        standaloneVisualPick_ = false;
+        visualPickStatus_     = "Grasp failed twice -> giving up";
+        stage_                = MissionStage::IDLE;
+        return;
+    }
+    if (activePaperIdx_ >= 0 && activePaperIdx_ < static_cast<int>(papers_.size()))
+    {
+        papers_[activePaperIdx_].state = PaperState::SKIPPED;
+    }
+    activePaperIdx_   = -1;
+    lookAroundActive_ = false;
+    visualPickStatus_ = "Grasp failed twice -> skipping this paper";
     stage_            = MissionStage::SEARCHING_ROOM;
 }
 
@@ -453,10 +557,10 @@ bool RoomCoverageMission::rejectArmTask(uint32_t taskId, const std::string& reas
     if (stage_ != MissionStage::WAITING_ARM_PICKUP || activeArmTask_.action != ArmActionType::PICK_UP) return false;
     if (taskId != 0 && taskId != activeArmTask_.taskId) return false;
 
-    activeArmTask_        = {};
+    activeArmTask_ = {};
     resetVisualAlign();
     lookAroundActive_ = false;
-    visualPickStatus_     = reason;
+    visualPickStatus_ = reason;
     stage_ = standaloneVisualPick_ ? MissionStage::VISUAL_PICK_TEST : MissionStage::APPROACHING_PAPER;
     return true;
 }
@@ -468,44 +572,35 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
 
     if (stage_ == MissionStage::WAITING_ARM_PICKUP)
     {
-        activeArmTask_        = {};
+        lockedPickXCm_ = activeArmTask_.targetDistFromUsCm;
+        lockedPickYCm_ = alignCfg_.yTargetCm;
+        activeArmTask_ = {};
         resetVisualAlign();
-        lookAroundActive_ = false;
+
+        if (success)
+        {
+            // HOLDING is not proof of a grasp: check with the camera first (K3).
+            graspVerifyStartSec_ = -1.0;
+            visualPickStatus_    = "Arm HOLDING, checking grasp with camera...";
+            stage_               = MissionStage::VERIFYING_PICK;
+            return true;
+        }
 
         if (standaloneVisualPick_)
         {
             standaloneVisualPick_ = false;
-            if (success)
-            {
-                ++collectedCount_;
-                visualPickStatus_ = "Picked OK! Arm HOLDING.";
-            }
-            else
-            {
-                visualPickStatus_ = "Arm PICK failed (check distance/IK).";
-            }
-            stage_ = MissionStage::IDLE;
+            visualPickStatus_     = "Arm PICK failed (check distance/IK).";
+            stage_                = MissionStage::IDLE;
             return true;
         }
+        failActivePaper("Arm PICK failed -> Retrying sweep");
+        return true;
+    }
 
-        if (activePaperIdx_ >= 0 && activePaperIdx_ < static_cast<int>(papers_.size()))
-        {
-            auto& paper = papers_[activePaperIdx_];
-            if (success)
-            {
-                paper.state       = PaperState::ACTIVE;
-                visualPickStatus_ = "Picked OK -> Returning to Base";
-                stage_            = MissionStage::RETURNING_TO_BASE;
-            }
-            else
-            {
-                failActivePaper("Arm PICK failed -> Retrying sweep");
-            }
-        }
-        else
-        {
-            stage_ = MissionStage::SEARCHING_ROOM;
-        }
+    if (stage_ == MissionStage::WAITING_ARM_RELEASE)
+    {
+        activeArmTask_ = {};
+        finishArmRelease(success);
         return true;
     }
 
@@ -910,6 +1005,24 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
         return step;
     }
 
+    // Grasp check and arm release keep the robot still and work without SLAM, so the
+    // standalone visual pick test uses them too.
+    if (stage_ == MissionStage::VERIFYING_PICK || stage_ == MissionStage::WAITING_ARM_RELEASE)
+    {
+        step.drive = {};
+        if (stage_ == MissionStage::VERIFYING_PICK)
+        {
+            verifyGrasp(nowSec);
+        }
+        else if (autoSimArm_ && (nowSec - armActionStartedSec_ >= 1.1))
+        {
+            completeArmTask(activeArmTask_.taskId, true);
+        }
+        step.stage           = stage_;
+        step.coveragePercent = coveragePct_;
+        return step;
+    }
+
     if (!slam.isInitialized())
     {
         step.stage           = stage_;
@@ -979,6 +1092,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
             activePaperIdx_        = bestIdx;
             papers_[bestIdx].state = PaperState::ACTIVE;
             lookAroundActive_      = false;
+            graspRetryUsed_        = false;
             currentSearchTarget_.reset();
             stage_ = MissionStage::APPROACHING_PAPER;
         }

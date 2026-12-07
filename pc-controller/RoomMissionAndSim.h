@@ -41,7 +41,8 @@ enum class ArmActionType : uint8_t
 {
     NONE    = 0,
     PICK_UP = 1,
-    UNLOAD  = 2
+    UNLOAD  = 2,
+    RELEASE = 3 // open the gripper and park after a failed grasp (sent as NetArmAction::Park)
 };
 
 struct ArmTaskInfo
@@ -70,6 +71,11 @@ struct LiveCameraDetection
 // by a fresh measurement, so a wrong gain costs extra steps rather than accuracy.
 // A paper is skipped after this many failed pick attempts.
 constexpr int MAX_PICK_ATTEMPTS = 2;
+
+// Grasp verification (K3): after HOLDING, wait at most this long for fresh detections;
+// a paper still seen within this radius of the locked pick position means the grasp failed.
+constexpr double GRASP_VERIFY_TIMEOUT_SEC = 1.5;
+constexpr double GRASP_VERIFY_RADIUS_CM   = 3.0;
 
 // Look-around after a map-based arrival without a camera sighting (K2): headings
 // relative to the arrival yaw, visited in this order with a stop at each.
@@ -129,8 +135,10 @@ enum class MissionStage : uint8_t
     WAITING_ARM_PICKUP = 5,
     RETURNING_TO_BASE  = 6,
     WAITING_ARM_UNLOAD = 7,
-    MISSION_COMPLETE   = 8,
-    VISUAL_PICK_TEST   = 9
+    MISSION_COMPLETE    = 8,
+    VISUAL_PICK_TEST    = 9,
+    VERIFYING_PICK      = 10, // arm reports HOLDING; checking with the camera that the paper is gone
+    WAITING_ARM_RELEASE = 11  // grasp failed; arm opens and parks before re-aligning
 };
 
 const char* stageDisplayName(MissionStage st);
@@ -230,6 +238,10 @@ private:
                                                  double& outLockedDistCm);
     void                  resetVisualAlign();
     void                  failActivePaper(const char* status);
+    void                  verifyGrasp(double nowSec);
+    void                  acceptGrasp();
+    void                  startArmRelease(double nowSec);
+    void                  finishArmRelease(bool success);
     void                  startLookAround(double yawRad);
     DriveCmd              computeLookAroundStep(Pose2D pose, double nowSec);
     bool medianDetectionSince(double sinceSec, double& outXCm, double& outYCm, int& outCount) const;
@@ -267,6 +279,12 @@ private:
     double    lastStepErrCm_ = 0.0;
     double    yGainScale_    = 1.0;
     double    xGainScale_    = 1.0;
+
+    // Grasp verification state (K3)
+    double graspVerifyStartSec_ = -1.0;
+    double lockedPickXCm_       = 0.0;
+    double lockedPickYCm_       = 0.0;
+    bool   graspRetryUsed_      = false; // one re-alignment per paper after a failed grasp
 
     // Look-around state (K2)
     bool   lookAroundActive_  = false;

@@ -716,15 +716,18 @@ int main(int argc, char** argv)
 
             const bool waitingHwArm =
                 !rt.mission.autoSimulateArm() && (rt.mission.stage() == MissionStage::WAITING_ARM_PICKUP ||
-                                                  rt.mission.stage() == MissionStage::WAITING_ARM_UNLOAD);
+                                                  rt.mission.stage() == MissionStage::WAITING_ARM_UNLOAD ||
+                                                  rt.mission.stage() == MissionStage::WAITING_ARM_RELEASE);
 
             if (waitingHwArm)
             {
                 const auto task = rt.mission.currentArmTask();
                 if (task.taskId != 0)
                 {
-                    const NetArmAction udpAction =
-                        (task.action == ArmActionType::PICK_UP) ? NetArmAction::Pick : NetArmAction::Drop;
+                    // RELEASE (after a failed grasp) is a park: PARK opens the gripper and folds the arm.
+                    const NetArmAction udpAction = (task.action == ArmActionType::PICK_UP)   ? NetArmAction::Pick
+                                                   : (task.action == ArmActionType::RELEASE) ? NetArmAction::Park
+                                                                                             : NetArmAction::Drop;
                     const int16_t distMm = static_cast<int16_t>(std::lround(task.targetDistFromUsCm * 10.0));
 
                     if (task.action == ArmActionType::PICK_UP &&
