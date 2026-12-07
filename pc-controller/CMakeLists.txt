@@ -48,3 +48,8 @@ if (MINGW)
         )
     endif()
 endif()
+
+# Built-in self-tests: `ctest --test-dir pc-controller/build` (add `-C Release` etc. for multi-config generators).
+enable_testing()
+add_test(NAME glass_test COMMAND robot_cleaner_pc --glass-test)
+add_test(NAME headless_test COMMAND robot_cleaner_pc --headless-test)
