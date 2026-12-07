@@ -14,6 +14,7 @@ import torch
 from ultralytics import YOLO
 
 import robot_constants
+from capture_clock import clock_offset_ms, last_frame_timestamp_ms, status_url_for
 
 CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
 DEFAULT_MISSION_URL = "http://127.0.0.1:8080/api/vision/paper"
@@ -397,6 +398,25 @@ def normalize_stream_url(raw_url: str) -> str:
     return url
 
 
+def measure_camera_clock_offset(session: requests.Session, stream_url: str):
+    """Reads the camera clock at /status (before the stream is opened: the camera's HTTP
+    server serves one request at a time) and returns the offset camera ms -> PC epoch ms,
+    or None when /status cannot be read."""
+    status_url = status_url_for(stream_url)
+    try:
+        sent_ms = time.time() * 1000.0
+        resp = session.get(status_url, timeout=(1.0, 1.0))
+        received_ms = time.time() * 1000.0
+        resp.raise_for_status()
+        camera_ms = float(resp.json()["uptime_ms"])
+    except (requests.RequestException, ValueError, KeyError) as err:
+        print(f"[CLOCK] {status_url} not readable ({err}); capture times fall back to frame arrival")
+        return None
+    offset, rtt = clock_offset_ms(sent_ms, received_ms, camera_ms)
+    print(f"[CLOCK] camera->PC offset {offset:.0f} ms (round trip {rtt:.0f} ms, accuracy about +/-{rtt / 2:.0f} ms)")
+    return offset
+
+
 def select_device(requested: str) -> str:
     if requested != "auto":
         return requested
@@ -464,6 +484,7 @@ def main() -> int:
     model.predict(dummy, device=device, imgsz=args.imgsz, conf=args.conf, quantize=quantize_mode, verbose=False)
 
     latest_frame = None
+    latest_frame_capture_ms = 0.0  # PC epoch ms; camera X-Timestamp + offset, else arrival time
     latest_detections = []
     recent_best_dots = deque(maxlen=8)  # (timestamp, u_cal, v_cal) for jitter-free SPACE capture
     frame_id = 0
@@ -580,12 +601,13 @@ def main() -> int:
         add_calib_point(u_cal, v_cal)
 
     def camera_reader():
-        nonlocal latest_frame, frame_id, camera_fps
+        nonlocal latest_frame, latest_frame_capture_ms, frame_id, camera_fps
         session = requests.Session()
 
         while running:
             response = None
             try:
+                clock_offset = measure_camera_clock_offset(session, stream_url)
                 print(f"Connecting to ESP32 camera: {stream_url}")
                 response = session.get(stream_url, stream=True, timeout=(3.0, 3.0))
                 response.raise_for_status()
@@ -617,7 +639,12 @@ def main() -> int:
                         continue
 
                     jpeg_data = bytes(buffer[start_index:last_end + 2])
+                    camera_ts_ms = last_frame_timestamp_ms(buffer, start_index)
                     del buffer[:last_end + 2]
+                    if camera_ts_ms is not None and clock_offset is not None:
+                        capture_ms = camera_ts_ms + clock_offset
+                    else:
+                        capture_ms = time.time() * 1000.0
 
                     frame = cv2.imdecode(np.frombuffer(jpeg_data, dtype=np.uint8), cv2.IMREAD_COLOR)
                     if frame is None:
@@ -627,6 +654,7 @@ def main() -> int:
 
                     with lock:
                         latest_frame = frame
+                        latest_frame_capture_ms = capture_ms
                         frame_id += 1
                     new_frame_event.set()
 
@@ -680,6 +708,8 @@ def main() -> int:
                     "cam_y_cm": round(item["y_cm"], 2),
                     "is_nearest": idx == 0,
                     "confidence": round(item["conf"], 3),
+                    "capture_ms": round(item["capture_ms"]),
+                    "sent_ms": round(time.time() * 1000.0),
                 }
                 try:
                     resp = session.post(args.mission_url, json=payload, timeout=0.30)
@@ -714,6 +744,7 @@ def main() -> int:
                     new_frame_event.clear()
                     continue
                 frame = latest_frame.copy()
+                frame_capture_ms = latest_frame_capture_ms
                 last_id = frame_id
                 new_frame_event.clear()
 
@@ -746,7 +777,9 @@ def main() -> int:
                         in_grab = (r_cm <= args.grab_radius_cm) and (x_cm >= 0.0)
                         label = f"{model.names[cls]} {conf:.2f} | x={x_cm:.1f} y={y_cm:+.1f}cm"
                         if 2.0 <= x_cm <= 150.0 and abs(y_cm) <= 100.0:
-                            post_items.append({"x_cm": x_cm, "y_cm": y_cm, "r_cm": r_cm, "conf": conf})
+                            post_items.append(
+                                {"x_cm": x_cm, "y_cm": y_cm, "r_cm": r_cm, "conf": conf, "capture_ms": frame_capture_ms}
+                            )
                     else:
                         x_cm = y_cm = r_cm = float("nan")
                         in_grab = False

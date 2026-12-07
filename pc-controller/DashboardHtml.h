@@ -188,6 +188,7 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
     <button class="primary" onclick="sendCtrl({cmd:'visual_pick_test'})">TEST: Visual Align &amp; Pick (y=0 -&gt; x -&gt; Grab)</button>
     <div class="stat-line"><span>Live Camera Paper:</span><b id="liveCamTxt" style="color:var(--muted)">None</b></div>
     <div class="stat-line"><span>Align Status:</span><b id="alignStatTxt">Idle</b></div>
+    <div class="stat-line"><span>Vision Latency:</span><b id="visionLatTxt">-</b></div>
     <div class="stat-line"><span>Arm HW Status:</span><b id="armHwTxt">IDLE</b></div>
 
     <label style="font-size:12.5px; display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:2px;">
@@ -764,6 +765,10 @@ function updateHud(s) {
   }
 
   document.getElementById('alignStatTxt').textContent = s.visualPickStatus || 'Idle';
+  const capLat = s.visionCaptureLatencyMs, sendLat = s.visionSendLatencyMs;
+  document.getElementById('visionLatTxt').textContent =
+    (typeof capLat === 'number' && capLat >= 0 ? `capture->PC ${capLat.toFixed(0)} ms` : 'capture->PC n/a') +
+    (typeof sendLat === 'number' && sendLat >= 0 ? `, POST ${sendLat.toFixed(0)} ms` : '');
 
   // Take the pick distance from the server once, so that pushTuning() (sent by any
   // tuning control) does not overwrite it with the slider's HTML default.

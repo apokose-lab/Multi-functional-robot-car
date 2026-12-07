@@ -7,6 +7,8 @@
 #include <lwip/sockets.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <esp_timer.h>
+#include <inttypes.h>
 
 CameraManager* CameraStreamServer::camera = nullptr;
 
@@ -19,6 +21,20 @@ esp_err_t CameraStreamServer::indexHandler(httpd_req_t* request)
 
     httpd_resp_set_type(request, "text/html");
     return httpd_resp_sendstr(request, page);
+}
+
+// Camera clock for the vision client: milliseconds since boot, the same clock as the
+// frame timestamps in the stream's X-Timestamp header. The HTTP server handles one
+// request at a time and the stream never returns, so clients read this before opening
+// the stream.
+esp_err_t CameraStreamServer::statusHandler(httpd_req_t* request)
+{
+    char body[64];
+    snprintf(body, sizeof(body), "{\"uptime_ms\":%" PRIu64 "}",
+             static_cast<uint64_t>(esp_timer_get_time() / 1000));
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, body);
 }
 
 esp_err_t CameraStreamServer::streamHandler(httpd_req_t* request)
@@ -49,12 +65,16 @@ esp_err_t CameraStreamServer::streamHandler(httpd_req_t* request)
             return ESP_FAIL;
         }
 
-        char      header[128];
-        const int headerLength = snprintf(header, sizeof(header),
-                                          "--frame\r\n"
-                                          "Content-Type: image/jpeg\r\n"
-                                          "Content-Length: %u\r\n\r\n",
-                                          static_cast<unsigned int>(frame->len));
+        // Capture time of the frame's first DMA buffer, ms since boot (see statusHandler).
+        const uint64_t captureMs = static_cast<uint64_t>(frame->timestamp.tv_sec) * 1000u +
+                                   static_cast<uint64_t>(frame->timestamp.tv_usec) / 1000u;
+        char           header[160];
+        const int      headerLength = snprintf(header, sizeof(header),
+                                               "--frame\r\n"
+                                               "Content-Type: image/jpeg\r\n"
+                                               "Content-Length: %u\r\n"
+                                               "X-Timestamp: %" PRIu64 "\r\n\r\n",
+                                               static_cast<unsigned int>(frame->len), captureMs);
 
         const size_t totalLen = static_cast<size_t>(headerLength) + frame->len + 2;
         txBuf.resize(totalLen);
@@ -111,10 +131,16 @@ bool CameraStreamServer::begin(CameraManager& cameraManager)
     streamUri.method      = HTTP_GET;
     streamUri.handler     = streamHandler;
 
+    httpd_uri_t statusUri = {};
+    statusUri.uri         = "/status";
+    statusUri.method      = HTTP_GET;
+    statusUri.handler     = statusHandler;
+
     esp_err_t indexResult  = httpd_register_uri_handler(server, &indexUri);
     esp_err_t streamResult = httpd_register_uri_handler(server, &streamUri);
+    esp_err_t statusResult = httpd_register_uri_handler(server, &statusUri);
 
-    if (indexResult != ESP_OK || streamResult != ESP_OK)
+    if (indexResult != ESP_OK || streamResult != ESP_OK || statusResult != ESP_OK)
     {
         Serial.println("[ERROR] URI registration failed!");
         return false;

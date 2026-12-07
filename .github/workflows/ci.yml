@@ -69,6 +69,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile
-        run: python -m py_compile python_vision/yolo_camera.py python_vision/robot_constants.py
+        run: python -m py_compile python_vision/*.py
       - name: Constants mirror test
         run: python -m unittest discover -s python_vision -p "test_*.py"

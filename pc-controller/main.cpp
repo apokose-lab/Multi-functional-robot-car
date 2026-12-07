@@ -52,7 +52,20 @@ struct SystemRuntime
     bool     hwArmSawBusy      = false;
     double   hwArmSentAtSec    = -100.0;
     double   hwArmLastRetrySec = -100.0;
+
+    // Vision latency (T-P7), from capture_ms / sent_ms in the vision POST (PC epoch ms).
+    double visionCaptureLatencyMs = -1.0; // camera capture -> PC receive, last detection
+    double visionSendLatencyMs    = -1.0; // Python POST -> PC receive, last detection
 };
+
+// Detections whose capture time is more than this far from now are treated as having
+// no usable timestamp (clock offset not measured, or clocks not comparable).
+constexpr double MAX_PLAUSIBLE_VISION_LATENCY_MS = 5000.0;
+
+double wallClockMs()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 
 std::string encodeMapRle(const FastSlam2D& slam, const RoomCoverageMission& mission, int& outC0, int& outR0, int& outW,
                          int& outH)
@@ -238,6 +251,8 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
            << ",\"autoSimArm\":" << (rt.mission.autoSimulateArm() ? "true" : "false")
            << ",\"visualPickDistCm\":" << rt.mission.visualPickDistCm()
            << ",\"pickMinCm\":" << RobotConstants::PICK_MIN_CM << ",\"pickMaxCm\":" << RobotConstants::PICK_MAX_CM
+           << ",\"visionCaptureLatencyMs\":" << rt.visionCaptureLatencyMs
+           << ",\"visionSendLatencyMs\":" << rt.visionSendLatencyMs
            << ",\"visualPickStatus\":\""
            << rt.mission.visualPickStatus() << "\""
            << ",\"liveCam\":";
@@ -294,17 +309,33 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         const bool                  isNearest = jsonBool(body, "is_nearest").value_or(true);
         const auto                  mx        = jsonNumber(body, "map_x_mm");
         const auto                  my        = jsonNumber(body, "map_y_mm");
+        const auto                  captureMs = jsonNumber(body, "capture_ms");
+        const auto                  sentMs    = jsonNumber(body, "sent_ms");
+
+        // Capture time on the mission clock. Python and Mission Control run on the same
+        // PC, so the epoch-ms timestamps compare directly with this machine's wall clock.
+        double captureSec = -1.0; // unknown: the mission uses the receive time
+        if (captureMs.has_value())
+        {
+            const double latencyMs = wallClockMs() - *captureMs;
+            if (latencyMs >= 0.0 && latencyMs <= MAX_PLAUSIBLE_VISION_LATENCY_MS)
+            {
+                captureSec                = rt.currentTimeSec - latencyMs / 1000.0;
+                rt.visionCaptureLatencyMs = latencyMs;
+            }
+        }
+        if (sentMs.has_value()) rt.visionSendLatencyMs = wallClockMs() - *sentMs;
 
         if (isNearest)
         {
             if (camX.has_value() && camY.has_value())
             {
-                rt.mission.reportLiveCameraPaper(*camX, *camY, conf, rt.currentTimeSec);
+                rt.mission.reportLiveCameraPaper(*camX, *camY, conf, rt.currentTimeSec, captureSec);
             }
             else if (fwd.has_value() && left.has_value())
             {
                 rt.mission.reportLiveCameraPaper((*fwd - RobotConstants::CENTER_TO_FRONT_US_MM) * 0.1, -(*left) * 0.1,
-                                                 conf, rt.currentTimeSec);
+                                                 conf, rt.currentTimeSec, captureSec);
             }
         }
 
