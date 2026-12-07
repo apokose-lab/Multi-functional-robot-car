@@ -205,20 +205,19 @@ void EspUdpClient::sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDe
     transmitPacket(pkt);
 }
 
-void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags, uint8_t armAction)
+void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType   = cmdType;
-    pkt.flags     = flags;
-    pkt.armAction = armAction;
+    pkt.cmdType = cmdType;
+    pkt.flags   = flags;
     transmitPacket(pkt);
 }
 
-void EspUdpClient::sendArmCommand(uint8_t armAction, int16_t distMm, int16_t heightMm)
+void EspUdpClient::sendArmCommand(NetArmAction armAction, int16_t distMm, int16_t heightMm)
 {
     UdpCmdPacket pkt{};
     pkt.cmdType       = NET_CMD_ARM;
-    pkt.armAction     = armAction;
+    pkt.armAction     = static_cast<uint8_t>(armAction);
     pkt.armDistanceMm = distMm;
     pkt.armHeightMm   = heightMm;
     transmitPacket(pkt);
@@ -281,7 +280,7 @@ void EspUdpClient::rxLoop()
                 }
                 status_.lidarHz     = tel.lidarHz10 * 0.1;
                 status_.safetyFlags = tel.safetyFlags;
-                status_.armStatus   = tel.armStatus;
+                status_.armStatus   = static_cast<NetArmStatus>(tel.armStatus);
                 status_.rssi        = tel.wifiRssi;
                 for (int i = 0; i < 4; ++i)
                 {

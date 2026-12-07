@@ -23,19 +23,19 @@ using UdpScanChunkHeader = ::NetScanChunkHeader;
 
 struct EspLiveStatus
 {
-    bool        connected = false;
-    std::string peerIp;
-    double      rttMs   = 0.0;
-    double      lidarHz = 0.0;
-    int16_t     rpm[4]{0, 0, 0, 0};
-    int16_t     pwm[4]{0, 0, 0, 0};
-    int8_t      sign[4]{1, 1, 1, 1};
-    uint16_t    usMm[3]{2000, 2000, 2000};
-    int64_t     usReceivedAt[3]{}; // Host monotonic microseconds of the last new event
-    uint16_t    sectorMm[5]{9999, 9999, 9999, 9999, 9999};
-    uint8_t     safetyFlags = 0;
-    uint8_t     armStatus   = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
-    int8_t      rssi        = 0;
+    bool         connected = false;
+    std::string  peerIp;
+    double       rttMs   = 0.0;
+    double       lidarHz = 0.0;
+    int16_t      rpm[4]{0, 0, 0, 0};
+    int16_t      pwm[4]{0, 0, 0, 0};
+    int8_t       sign[4]{1, 1, 1, 1};
+    uint16_t     usMm[3]{2000, 2000, 2000};
+    int64_t      usReceivedAt[3]{}; // Host monotonic microseconds of the last new event
+    uint16_t     sectorMm[5]{9999, 9999, 9999, 9999, 9999};
+    uint8_t      safetyFlags = 0;
+    NetArmStatus armStatus   = NetArmStatus::Idle;
+    int8_t       rssi        = 0;
 };
 
 // =============================================================================
@@ -54,8 +54,8 @@ public:
     void setTargetIp(const std::string& ip);
 
     void sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDeg);
-    void sendOneShotCommand(uint8_t cmdType, uint8_t flags = 0, uint8_t armAction = 0);
-    void sendArmCommand(uint8_t armAction, int16_t distMm = 0, int16_t heightMm = 0);
+    void sendOneShotCommand(uint8_t cmdType, uint8_t flags = 0);
+    void sendArmCommand(NetArmAction armAction, int16_t distMm = 0, int16_t heightMm = 0);
 
     bool          popCompletedScan(std::vector<RawLidarSample>& outScan);
     EspLiveStatus status() const;

@@ -147,7 +147,8 @@ static void updateLidar(unsigned long now)
     }
 
     int avail = LidarSerial.available();
-    if (avail > 2048) avail = 2048; // Drain full 460800-baud FIFO rapidly to reduce the chance of ScanReceiver losing sync
+    if (avail > 2048)
+        avail = 2048; // Drain full 460800-baud FIFO rapidly to reduce the chance of ScanReceiver losing sync
     for (int i = 0; i < avail; ++i)
     {
         const int c = LidarSerial.read();
@@ -228,19 +229,24 @@ static unsigned long    lastCmdMs = 0;
 // and stays below the Motion 2350 UART watchdog (350 ms), so the Brain stops first.
 static constexpr unsigned long REMOTE_WATCHDOG_MS = 250;
 
-static uint8_t       armStatus        = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
-static uint8_t       pendingArmAction = 0;
+static NetArmStatus  armStatus        = NetArmStatus::Idle;
+static NetArmAction  pendingArmAction = NetArmAction::Clear;
 static bool          armSawBusy       = false;
 static unsigned long armStartedMs     = 0;
 
+static void resetArmStatus()
+{
+    armStatus        = NetArmStatus::Idle;
+    pendingArmAction = NetArmAction::Clear;
+    armSawBusy       = false;
+}
+
 static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
 {
-    const uint8_t action = cmd.armAction;
-    if (action == 0)
+    const auto action = static_cast<NetArmAction>(cmd.armAction);
+    if (action == NetArmAction::Clear)
     {
-        armStatus        = 0;
-        pendingArmAction = 0;
-        armSawBusy       = false;
+        resetArmStatus();
         if (currentMode == MODE_ARM_ACTION)
         {
             currentMode = MODE_STOPPED;
@@ -249,85 +255,99 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
     }
 
     // Ignore duplicate UDP retries while the same arm action is already executing
-    if (armStatus == 1 && pendingArmAction == action)
+    if (armStatus == NetArmStatus::Busy && pendingArmAction == action)
     {
         return;
     }
 
     pendingArmAction = action;
-    armStatus        = 1; // BUSY
+    armStatus        = NetArmStatus::Busy;
     armSawBusy       = false;
     armStartedMs     = now;
     activeCmd        = {};
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
 
-    if (action == 1)
+    switch (action)
     {
-        // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
-        const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
-        const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
-        if (heightCm > 0.0f)
+        case NetArmAction::Pick:
         {
-            wheels.armPickAt(distCm, heightCm);
+            // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
+            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
+            const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
+            if (heightCm > 0.0f)
+            {
+                wheels.armPickAt(distCm, heightCm);
+            }
+            else
+            {
+                wheels.armPick(distCm);
+            }
+            Serial.printf(">>> ARM PICK: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
+                          static_cast<double>(heightCm));
+            break;
         }
-        else
+        case NetArmAction::Drop:
         {
-            wheels.armPick(distCm);
+            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
+            const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
+            if (heightCm > 0.0f)
+            {
+                wheels.armDropAt(distCm, heightCm);
+            }
+            else
+            {
+                wheels.armDrop(distCm);
+            }
+            Serial.printf(">>> ARM DROP: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
+                          static_cast<double>(heightCm));
+            break;
         }
-        Serial.printf(">>> ARM PICK: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
-                      static_cast<double>(heightCm));
+        case NetArmAction::Park:
+            wheels.armPark();
+            Serial.println(">>> ARM PARK");
+            break;
+        case NetArmAction::Open:
+            wheels.armOpenGripper();
+            Serial.println(">>> ARM OPEN GRIPPER");
+            break;
+        case NetArmAction::Close:
+            wheels.armCloseGripper();
+            Serial.println(">>> ARM CLOSE GRIPPER");
+            break;
+        case NetArmAction::Ready:
+            wheels.armReady();
+            Serial.println(">>> ARM READY");
+            break;
+        case NetArmAction::Relax:
+            wheels.armRelax();
+            Serial.println(">>> ARM RELAX ALL");
+            break;
+        default: // Unknown action code from the wire (Clear is handled above)
+            armStatus   = NetArmStatus::DoneFail;
+            currentMode = MODE_STOPPED;
+            break;
     }
-    else if (action == 2)
+}
+
+// Expected arm state after a successful action; other actions only need "no error".
+static bool armFinishedOk(ArmState st, ArmError err)
+{
+    bool ok = (err == ArmError::NONE);
+    if (pendingArmAction == NetArmAction::Pick)
     {
-        const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
-        const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
-        if (heightCm > 0.0f)
-        {
-            wheels.armDropAt(distCm, heightCm);
-        }
-        else
-        {
-            wheels.armDrop(distCm);
-        }
-        Serial.printf(">>> ARM DROP: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
-                      static_cast<double>(heightCm));
+        ok = ok && (st == ArmState::HOLDING);
     }
-    else if (action == 3)
+    else if (pendingArmAction == NetArmAction::Drop || pendingArmAction == NetArmAction::Park)
     {
-        wheels.armPark();
-        Serial.println(">>> ARM PARK");
+        ok = ok && (st == ArmState::IDLE);
     }
-    else if (action == 4)
-    {
-        wheels.armOpenGripper();
-        Serial.println(">>> ARM OPEN GRIPPER");
-    }
-    else if (action == 5)
-    {
-        wheels.armCloseGripper();
-        Serial.println(">>> ARM CLOSE GRIPPER");
-    }
-    else if (action == 6)
-    {
-        wheels.armReady();
-        Serial.println(">>> ARM READY");
-    }
-    else if (action == 7)
-    {
-        wheels.armRelax();
-        Serial.println(">>> ARM RELAX ALL");
-    }
-    else
-    {
-        armStatus   = 3; // DONE_FAIL
-        currentMode = MODE_STOPPED;
-    }
+    return ok;
 }
 
 static void updateArmHook(unsigned long now)
 {
-    if (currentMode != MODE_ARM_ACTION || armStatus != 1)
+    if (currentMode != MODE_ARM_ACTION || armStatus != NetArmStatus::Busy)
     {
         return;
     }
@@ -343,14 +363,14 @@ static void updateArmHook(unsigned long now)
 
     if (!wheels.isDriverAlive(600) && elapsed >= 600)
     {
-        armStatus   = 3; // DONE_FAIL: Motion 2350 driver offline
+        armStatus   = NetArmStatus::DoneFail; // Motion 2350 driver offline
         currentMode = MODE_STOPPED;
         return;
     }
 
     if (elapsed >= 250 && err != ArmError::NONE && st != ArmState::BUSY)
     {
-        armStatus   = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
+        armStatus   = NetArmStatus::DoneFail; // e.g. IK_UNREACHABLE
         currentMode = MODE_STOPPED;
         Serial.printf(">>> ARM FAIL: err=%u state=%u\n", static_cast<unsigned>(err), static_cast<unsigned>(st));
         return;
@@ -358,17 +378,9 @@ static void updateArmHook(unsigned long now)
 
     if (armSawBusy && st != ArmState::BUSY)
     {
-        bool ok = (err == ArmError::NONE);
-        if (pendingArmAction == 1)
-        {
-            ok = ok && (st == ArmState::HOLDING);
-        }
-        else if (pendingArmAction == 2 || pendingArmAction == 3)
-        {
-            ok = ok && (st == ArmState::IDLE);
-        }
-        armStatus   = ok ? 2 : 3;
-        currentMode = MODE_STOPPED;
+        const bool ok = armFinishedOk(st, err);
+        armStatus     = ok ? NetArmStatus::DoneOk : NetArmStatus::DoneFail;
+        currentMode   = MODE_STOPPED;
         Serial.printf(">>> ARM DONE: ok=%d state=%u err=%u (%.1fs)\n", ok ? 1 : 0, static_cast<unsigned>(st),
                       static_cast<unsigned>(err), elapsed * 0.001);
         return;
@@ -377,23 +389,15 @@ static void updateArmHook(unsigned long now)
     if (!armSawBusy && elapsed >= 1500)
     {
         // Motion 2350 either already sat at the requested pose or rejected the command
-        bool ok = (err == ArmError::NONE);
-        if (pendingArmAction == 1)
-        {
-            ok = ok && (st == ArmState::HOLDING);
-        }
-        else if (pendingArmAction == 2 || pendingArmAction == 3)
-        {
-            ok = ok && (st == ArmState::IDLE);
-        }
-        armStatus   = ok ? 2 : 3;
-        currentMode = MODE_STOPPED;
+        const bool ok = armFinishedOk(st, err);
+        armStatus     = ok ? NetArmStatus::DoneOk : NetArmStatus::DoneFail;
+        currentMode   = MODE_STOPPED;
         return;
     }
 
     if (elapsed >= 35000)
     {
-        armStatus   = 3; // Safety timeout
+        armStatus   = NetArmStatus::DoneFail; // Safety timeout
         currentMode = MODE_STOPPED;
     }
 }
@@ -447,11 +451,11 @@ static DirectionalClearances buildClearances(unsigned long now)
 //           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
 // Builds the same command a UDP NET_CMD_ARM packet carries (distance/height in mm)
 // and hands it to startArmHook().
-static void startSerialArmAction(uint8_t action, float distCm, float heightCm, unsigned long now)
+static void startSerialArmAction(NetArmAction action, float distCm, float heightCm, unsigned long now)
 {
     NetCommandPacket cmd{};
     cmd.cmdType       = NET_CMD_ARM;
-    cmd.armAction     = action;
+    cmd.armAction     = static_cast<uint8_t>(action);
     cmd.armDistanceMm = (distCm > 0.0f) ? static_cast<int16_t>(std::lround(distCm * 10.0f)) : 0;
     cmd.armHeightMm   = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
     startArmHook(cmd, now);
@@ -514,37 +518,35 @@ void handleSerialCommands(unsigned long now)
                 }
 
                 // Same path as UDP NET_CMD_ARM, so armStatus and MODE_ARM_ACTION stay consistent
-                startSerialArmAction(isPick ? 1 : 2, distCm, heightCm, now);
+                startSerialArmAction(isPick ? NetArmAction::Pick : NetArmAction::Drop, distCm, heightCm, now);
             }
             else if (input == "ready")
             {
-                startSerialArmAction(6, 0.0f, -1.0f, now);
+                startSerialArmAction(NetArmAction::Ready, 0.0f, -1.0f, now);
             }
             else if (input == "park")
             {
-                startSerialArmAction(3, 0.0f, -1.0f, now);
+                startSerialArmAction(NetArmAction::Park, 0.0f, -1.0f, now);
             }
             else if (input == "open")
             {
-                startSerialArmAction(4, 0.0f, -1.0f, now);
+                startSerialArmAction(NetArmAction::Open, 0.0f, -1.0f, now);
             }
             else if (input == "close")
             {
-                startSerialArmAction(5, 0.0f, -1.0f, now);
+                startSerialArmAction(NetArmAction::Close, 0.0f, -1.0f, now);
             }
             else if (input == "stop")
             {
                 wheels.stopImmediate();
                 wheels.armStop();
-                armStatus        = 0;
-                pendingArmAction = 0;
-                armSawBusy       = false;
-                currentMode      = MODE_STOPPED;
+                resetArmStatus();
+                currentMode = MODE_STOPPED;
                 Serial.println(">>> DRIVE & ARM STOP sent");
             }
             else if (input == "off")
             {
-                startSerialArmAction(7, 0.0f, -1.0f, now);
+                startSerialArmAction(NetArmAction::Relax, 0.0f, -1.0f, now);
             }
             else if (input.indexOf(':') != -1)
             {
@@ -667,9 +669,7 @@ void loop()
                 if (currentMode == MODE_ARM_ACTION)
                 {
                     wheels.armStop();
-                    armStatus        = 0;
-                    pendingArmAction = 0;
-                    armSawBusy       = false;
+                    resetArmStatus();
                 }
                 currentMode = MODE_STOPPED;
                 activeCmd   = {};
@@ -789,7 +789,7 @@ void loop()
         tel.lidarSectorMm[3] = static_cast<uint16_t>(constrain(std::lround(clearances.rightMm), 0L, 9999L));
         tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm), 0L, 9999L));
         tel.lidarHz10        = lidarHz10;
-        tel.armStatus        = armStatus;
+        tel.armStatus        = static_cast<uint8_t>(armStatus);
         netLink.sendTelemetry(tel);
     }
 

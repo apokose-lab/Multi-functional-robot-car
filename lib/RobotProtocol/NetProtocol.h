@@ -30,6 +30,28 @@ enum NetCmdFlags : uint8_t
     // Bit 2 is reserved: it was a safety-bypass flag that the PC never sent; removed.
 };
 
+// Value of NetCommandPacket::armAction. The packet field stays uint8_t (wire format).
+enum class NetArmAction : uint8_t
+{
+    Clear = 0, // Reset armStatus to Idle; leaves MODE_ARM_ACTION
+    Pick  = 1,
+    Drop  = 2,
+    Park  = 3,
+    Open  = 4, // Open gripper
+    Close = 5, // Close gripper
+    Ready = 6,
+    Relax = 7 // De-energise all servos
+};
+
+// Value of NetTelemetryPacket::armStatus. The packet field stays uint8_t (wire format).
+enum class NetArmStatus : uint8_t
+{
+    Idle     = 0,
+    Busy     = 1,
+    DoneOk   = 2,
+    DoneFail = 3
+};
+
 #pragma pack(push, 1)
 
 // PC -> Brain ('R','C').
@@ -55,9 +77,8 @@ struct NetCommandPacket
     uint8_t pidMode          = 0;
     uint8_t flags            = 0; // NetCmdFlags
     int16_t lidarOffsetDeg10 = 0;
-    // 0=CLEAR, 1=PICK, 2=DROP, 3=PARK, 4=OPEN, 5=CLOSE, 6=READY, 7=RELAX
-    uint8_t armAction = 0;
-    uint8_t checksum  = 0;
+    uint8_t armAction        = 0; // NetArmAction
+    uint8_t checksum         = 0;
 };
 
 // Brain -> PC ('R','T'), 25 Hz.
@@ -79,7 +100,7 @@ struct NetTelemetryPacket
     uint16_t usMm[3]{};
     uint16_t lidarSectorMm[5]{};
     uint16_t lidarHz10 = 0;
-    uint8_t  armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
+    uint8_t  armStatus = 0; // NetArmStatus
     uint8_t  checksum  = 0;
 };
 

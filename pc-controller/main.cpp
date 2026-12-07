@@ -363,7 +363,7 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         {
             rt.hwArmTaskId  = 0;
             rt.hwArmSawBusy = false;
-            if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before mission
+            if (!rt.simMode) udp.sendArmCommand(NetArmAction::Clear, 0, 0); // Clear any stale armStatus before mission
             rt.mission.startCleanRoomMission();
         }
         else if (cmd == "visual_pick_test")
@@ -371,7 +371,7 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
             rt.activePath.clear();
             rt.hwArmTaskId  = 0;
             rt.hwArmSawBusy = false;
-            if (!rt.simMode) udp.sendArmCommand(0, 0, 0); // Clear any stale armStatus before test
+            if (!rt.simMode) udp.sendArmCommand(NetArmAction::Clear, 0, 0); // Clear any stale armStatus before test
             rt.mission.startVisualPickTest();
         }
         else if (cmd == "arm_direct")
@@ -388,21 +388,21 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
             rt.hwArmSawBusy = false;
 
             if (act == "pick")
-                udp.sendArmCommand(1, distMm, 0);
+                udp.sendArmCommand(NetArmAction::Pick, distMm, 0);
             else if (act == "drop")
-                udp.sendArmCommand(2, distMm, 0);
+                udp.sendArmCommand(NetArmAction::Drop, distMm, 0);
             else if (act == "park")
-                udp.sendArmCommand(3, 0, 0);
+                udp.sendArmCommand(NetArmAction::Park, 0, 0);
             else if (act == "open")
-                udp.sendArmCommand(4, 0, 0);
+                udp.sendArmCommand(NetArmAction::Open, 0, 0);
             else if (act == "close")
-                udp.sendArmCommand(5, 0, 0);
+                udp.sendArmCommand(NetArmAction::Close, 0, 0);
             else if (act == "ready")
-                udp.sendArmCommand(6, 0, 0);
+                udp.sendArmCommand(NetArmAction::Ready, 0, 0);
             else if (act == "relax")
-                udp.sendArmCommand(7, 0, 0);
+                udp.sendArmCommand(NetArmAction::Relax, 0, 0);
             else if (act == "clear")
-                udp.sendArmCommand(0, 0, 0);
+                udp.sendArmCommand(NetArmAction::Clear, 0, 0);
         }
         else if (cmd == "return_base")
         {
@@ -663,7 +663,8 @@ int main(int argc, char** argv)
                 const auto task = rt.mission.currentArmTask();
                 if (task.taskId != 0)
                 {
-                    const uint8_t udpAction = (task.action == ArmActionType::PICK_UP) ? 1 : 2;
+                    const NetArmAction udpAction =
+                        (task.action == ArmActionType::PICK_UP) ? NetArmAction::Pick : NetArmAction::Drop;
                     const int16_t distMm =
                         static_cast<int16_t>(std::lround(std::clamp(task.targetDistFromUsCm, 10.0, 21.0) * 10.0));
 
@@ -677,7 +678,7 @@ int main(int argc, char** argv)
                     }
                     else
                     {
-                        if (esp.armStatus == 1)
+                        if (esp.armStatus == NetArmStatus::Busy)
                         {
                             rt.hwArmSawBusy = true;
                         }
@@ -689,18 +690,18 @@ int main(int argc, char** argv)
                             rt.hwArmLastRetrySec = nowSec;
                         }
                         else if ((rt.hwArmSawBusy || (nowSec - rt.hwArmSentAtSec >= 0.35)) &&
-                                 (esp.armStatus == 2 || esp.armStatus == 3))
+                                 (esp.armStatus == NetArmStatus::DoneOk || esp.armStatus == NetArmStatus::DoneFail))
                         {
-                            const bool ok = (esp.armStatus == 2);
+                            const bool ok = (esp.armStatus == NetArmStatus::DoneOk);
                             rt.mission.completeArmTask(task.taskId, ok);
-                            udp.sendArmCommand(0, 0, 0); // Reset ESP32 armStatus to IDLE
+                            udp.sendArmCommand(NetArmAction::Clear, 0, 0); // Reset ESP32 armStatus to IDLE
                             rt.hwArmTaskId  = 0;
                             rt.hwArmSawBusy = false;
                         }
                         else if (nowSec - rt.hwArmSentAtSec >= 38.0)
                         {
                             rt.mission.completeArmTask(task.taskId, false);
-                            udp.sendArmCommand(0, 0, 0);
+                            udp.sendArmCommand(NetArmAction::Clear, 0, 0);
                             rt.hwArmTaskId  = 0;
                             rt.hwArmSawBusy = false;
                         }
