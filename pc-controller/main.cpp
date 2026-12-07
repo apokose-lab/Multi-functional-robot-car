@@ -168,7 +168,9 @@ int runHeadlessSelfTest()
         if (gotScan)
         {
             slam.processScan(scan, 0.0);
-            const auto visible = sim.detectVisiblePapers(mission.cameraConfig());
+            const bool spinningFast = std::abs(mStep.drive.omega) > SPINNING_FAST_OMEGA;
+            const auto visible      = spinningFast ? std::vector<VirtualRoomSimulator::SimCameraSighting>{}
+                                                   : sim.detectVisiblePapers(mission.cameraConfig());
             for (const auto& v : visible)
             {
                 mission.reportPaperRelative(slam.pose(), v.forwardMm, v.leftMm, 0.95);
@@ -342,6 +344,12 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
             }
         }
 
+        const bool hasPosition = (fwd.has_value() && left.has_value()) || (mx.has_value() && my.has_value());
+        if (hasPosition && std::abs(rt.latestCmd.omega) > SPINNING_FAST_OMEGA)
+        {
+            // K5: no map update while spinning fast (the live-camera input above still runs).
+            return "{\"ok\":true,\"paper_id\":-1,\"skipped\":\"spinning\"}";
+        }
         if (fwd.has_value() && left.has_value())
         {
             id = rt.mission.reportPaperRelative(rt.slam.pose(), *fwd, *left, conf);
@@ -666,9 +674,12 @@ int main(int argc, char** argv)
             {
                 auto res           = rt.slam.processScan(simScan, 0.0);
                 rt.latestScanWorld = std::move(res.worldPoints);
-                for (const auto& vis : rt.simulator.detectVisiblePapers(rt.mission.cameraConfig()))
+                if (std::abs(rt.latestCmd.omega) <= SPINNING_FAST_OMEGA)
                 {
-                    rt.mission.reportPaperRelative(rt.slam.pose(), vis.forwardMm, vis.leftMm, 0.95);
+                    for (const auto& vis : rt.simulator.detectVisiblePapers(rt.mission.cameraConfig()))
+                    {
+                        rt.mission.reportPaperRelative(rt.slam.pose(), vis.forwardMm, vis.leftMm, 0.95);
+                    }
                 }
             }
             for (const auto& det : rt.simulator.pollLiveCamera(nowSec, rt.mission.cameraConfig()))
@@ -701,7 +712,7 @@ int main(int argc, char** argv)
             std::vector<RawLidarSample> realScan;
             if (udp.popCompletedScan(realScan))
             {
-                const bool spinningFast = std::abs(rt.latestCmd.omega) > 75;
+                const bool spinningFast = std::abs(rt.latestCmd.omega) > SPINNING_FAST_OMEGA;
                 auto       res          = rt.slam.processScan(realScan, rt.lidarOffsetDeg, spinningFast);
                 if (res.accepted) rt.lastLocatedSec = nowSec;
                 rt.latestScanWorld = std::move(res.worldPoints);

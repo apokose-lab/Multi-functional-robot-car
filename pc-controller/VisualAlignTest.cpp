@@ -246,6 +246,19 @@ bool runGraspScenario(const char* name, int failedGrasps, int expectPicks, int e
               << mission.visualPickStatus() << ")\n";
     return ok;
 }
+// K5: detections closer than PAPER_MERGE_RADIUS_MM merge, farther ones are separate papers.
+bool runMergeRadiusTest()
+{
+    RoomCoverageMission mission;
+    mission.resetAll({0.0, 0.0});
+    const int a = mission.reportPaperWorld({2000.0, 1000.0});
+    const int b = mission.reportPaperWorld({2080.0, 1000.0}); // 80 mm: same paper
+    const int c = mission.reportPaperWorld({2000.0, 1150.0}); // 150 mm: a second paper
+    const bool ok = a == b && a != c && mission.papers().size() == 2;
+    std::cout << (ok ? "[PASS] " : "[FAIL] ") << "paper merge radius " << PAPER_MERGE_RADIUS_MM
+              << " mm: papers=" << mission.papers().size() << "\n";
+    return ok;
+}
 } // namespace
 
 // Stop-and-look visual alignment against the simulator with a 200 ms detection delay,
@@ -266,6 +279,7 @@ int runVisualAlignTest()
     ok &= runGraspScenario("grasp OK", 0, 1, 1);
     ok &= runGraspScenario("grasp fails once, re-align, OK", 1, 2, 1);
     ok &= runGraspScenario("grasp fails twice, give up", 2, 2, 0);
+    ok &= runMergeRadiusTest();
     std::cout << (ok ? "[ALIGN-TEST] PASS\n" : "[ALIGN-TEST] FAIL\n");
     return ok ? 0 : 1;
 }

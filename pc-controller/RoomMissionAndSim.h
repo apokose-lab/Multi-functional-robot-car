@@ -69,6 +69,15 @@ struct LiveCameraDetection
 // Visual alignment (stop-and-look) tuning. Step gains are seconds of motion per unit of
 // error at the minimum PWM; they set how far one step moves, and each step is followed
 // by a fresh measurement, so a wrong gain costs extra steps rather than accuracy.
+// A detection within this distance of a known paper updates that paper instead of adding
+// a new one. Two papers closer than this are mapped as one (K5; was 185 mm).
+constexpr double PAPER_MERGE_RADIUS_MM = 100.0;
+
+// |omega| command above which the robot counts as spinning fast: SLAM skips its scan
+// match, and camera detections do not update the paper map (pose and capture time drift
+// apart too much while turning).
+constexpr int SPINNING_FAST_OMEGA = 75;
+
 // A paper is skipped after this many failed pick attempts.
 constexpr int MAX_PICK_ATTEMPTS = 2;
 

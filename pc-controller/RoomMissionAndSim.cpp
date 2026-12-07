@@ -179,11 +179,11 @@ int RoomCoverageMission::reportPaperWorld(Vec2 worldMm, double confidence)
         return -1;
     }
 
-    // Merge with existing nearby paper detection (180mm clustering radius)
+    // Merge with an existing nearby paper detection
     for (auto& p : papers_)
     {
         if (p.state == PaperState::COLLECTED) continue;
-        if (std::hypot(p.pos.x - worldMm.x, p.pos.y - worldMm.y) <= 185.0)
+        if (std::hypot(p.pos.x - worldMm.x, p.pos.y - worldMm.y) <= PAPER_MERGE_RADIUS_MM)
         {
             p.pos.x      = 0.7 * p.pos.x + 0.3 * worldMm.x;
             p.pos.y      = 0.7 * p.pos.y + 0.3 * worldMm.y;
