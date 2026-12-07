@@ -14,6 +14,7 @@ import torch
 from ultralytics import YOLO
 
 import robot_constants
+from calibration_region import convex_hull, hull_contains
 from capture_clock import clock_offset_ms, last_frame_timestamp_ms, status_url_for
 
 CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
@@ -69,6 +70,15 @@ INTERACTIVE_CALIB_TARGETS = [
     ("mid left (20, -15)", (20.0, -15.0)),
     ("near centerline (10, 0)", (10.0, 0.0)),
     ("near right (12, +10)", (12.0, 10.0)),
+    # Far targets so the calibrated region (convex hull of the points) covers the
+    # whole visual-alignment range (x <= 45 cm, |y| <= 28 cm in Mission Control).
+    ("centerline 35cm (35, 0)", (35.0, 0.0)),
+    ("centerline 40cm (40, 0)", (40.0, 0.0)),
+    ("centerline 45cm (45, 0)", (45.0, 0.0)),
+    ("far right (35, +20)", (35.0, 20.0)),
+    ("far left (35, -20)", (35.0, -20.0)),
+    ("far right (45, +25)", (45.0, 25.0)),
+    ("far left (45, -25)", (45.0, -25.0)),
 ]
 
 # Backward-compatible aliases
@@ -120,6 +130,7 @@ class GroundPlaneCalibrator:
         self.calib_path = Path(calib_path)
         self.lock = threading.Lock()
         self.image_pts = DEFAULT_CALIB_IMAGE_PTS.copy()
+        self.calibrated_hull = []  # set by fit()
         self.robot_cm = DEFAULT_CALIB_ROBOT_CM.copy()
         self.H = None
         self.H_inv = None
@@ -230,6 +241,7 @@ class GroundPlaneCalibrator:
 
         with self.lock:
             self.image_pts = img_arr.copy()
+            self.calibrated_hull = convex_hull(img_arr.tolist())
             self.robot_cm = rob_arr.copy()
             self.H = H
             self.H_inv = H_inv
@@ -270,6 +282,14 @@ class GroundPlaneCalibrator:
             f"Calibration loaded ({len(img_pts)} pts, mode={mode}): "
             f"fit mean={mean_err:.2f}cm max={max_err:.2f}cm | LOO={loo_mean:.2f}cm"
         )
+
+    def in_calibrated_region(self, u: float, v: float, frame_w: int, frame_h: int) -> bool:
+        """True when the pixel lies inside the convex hull of the calibration points."""
+        u_cal = u * (CALIB_REF_W / float(frame_w))
+        v_cal = v * (CALIB_REF_H / float(frame_h))
+        with self.lock:
+            hull = self.calibrated_hull
+        return hull_contains(hull, (u_cal, v_cal))
 
     def pixel_to_robot_cm(self, u: float, v: float, frame_w: int, frame_h: int):
         u_cal = u * (CALIB_REF_W / float(frame_w))
@@ -709,6 +729,7 @@ def main() -> int:
                     "is_nearest": idx == 0,
                     "confidence": round(item["conf"], 3),
                     "capture_ms": round(item["capture_ms"]),
+                    "in_calibrated_region": item["in_calibrated_region"],
                     "sent_ms": round(time.time() * 1000.0),
                 }
                 try:
@@ -778,7 +799,14 @@ def main() -> int:
                         label = f"{model.names[cls]} {conf:.2f} | x={x_cm:.1f} y={y_cm:+.1f}cm"
                         if 2.0 <= x_cm <= 150.0 and abs(y_cm) <= 100.0:
                             post_items.append(
-                                {"x_cm": x_cm, "y_cm": y_cm, "r_cm": r_cm, "conf": conf, "capture_ms": frame_capture_ms}
+                                {
+                                    "x_cm": x_cm,
+                                    "y_cm": y_cm,
+                                    "r_cm": r_cm,
+                                    "conf": conf,
+                                    "capture_ms": frame_capture_ms,
+                                    "in_calibrated_region": calibrator.in_calibrated_region(u_bot, v_bot, fw, fh),
+                                }
                             )
                     else:
                         x_cm = y_cm = r_cm = float("nan")

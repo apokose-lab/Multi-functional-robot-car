@@ -311,6 +311,9 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         const auto                  my        = jsonNumber(body, "map_y_mm");
         const auto                  captureMs = jsonNumber(body, "capture_ms");
         const auto                  sentMs    = jsonNumber(body, "sent_ms");
+        // Outside the calibrated region the floor position is extrapolated: map update only,
+        // never visual alignment (T-P10). Clients that do not send the flag count as inside.
+        const bool inCalibratedRegion = jsonBool(body, "in_calibrated_region").value_or(true);
 
         // Capture time on the mission clock. Python and Mission Control run on the same
         // PC, so the epoch-ms timestamps compare directly with this machine's wall clock.
@@ -326,7 +329,7 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         }
         if (sentMs.has_value()) rt.visionSendLatencyMs = wallClockMs() - *sentMs;
 
-        if (isNearest)
+        if (isNearest && inCalibratedRegion)
         {
             if (camX.has_value() && camY.has_value())
             {
