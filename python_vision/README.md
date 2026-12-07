@@ -105,7 +105,15 @@ Download the trained model `best.pt` (about 5.5 MB) from the GitHub Release and 
 
 `best.pt` is listed in `python_vision/.gitignore` and is not stored in the repository.
 
-Make sure the ESP32 camera firmware is running and update the camera IP address in `yolo_camera.py`.
+Make sure the ESP32 camera firmware is running. Its IP address is printed on the camera's serial console after it joins Wi-Fi. Give the stream URL either as an argument or as an environment variable (PowerShell shown; the camera IP is an example placeholder):
+
+```powershell
+python yolo_camera.py --camera-url http://<camera-ip>/stream
+# or
+$env:ROBOT_CAMERA_URL = "http://<camera-ip>/stream"
+```
+
+`--url` is accepted as an alias of `--camera-url`.
 
 Run real-time detection:
 

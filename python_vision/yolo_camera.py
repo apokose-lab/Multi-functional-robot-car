@@ -2,6 +2,7 @@ import argparse
 from collections import deque
 import json
 import math
+import os
 import threading
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ import requests
 import torch
 from ultralytics import YOLO
 
-DEFAULT_CAMERA_URL = "http://192.168.137.144/stream"
+CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
 DEFAULT_MISSION_URL = "http://127.0.0.1:8080/api/vision/paper"
 MODEL_PATH = Path(__file__).resolve().parent / "best.pt"
 CALIB_FILE_PATH = Path(__file__).resolve().parent / "camera_calibration.json"
@@ -406,7 +407,13 @@ def select_device(requested: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Real-time YOLO11n crumpled-paper detector with (x, y) calibration")
-    parser.add_argument("--url", default=DEFAULT_CAMERA_URL, help="MJPEG stream URL")
+    parser.add_argument(
+        "--camera-url",
+        "--url",
+        dest="url",
+        default=os.environ.get(CAMERA_URL_ENV),
+        help=f"MJPEG stream URL of the ESP32 camera (default: ${CAMERA_URL_ENV})",
+    )
     parser.add_argument("--device", default="auto", help="Torch device (auto, cuda:0, mps, cpu)")
     parser.add_argument("--imgsz", type=int, default=DEFAULT_IMG_SIZE, help="YOLO input size")
     parser.add_argument("--conf", type=float, default=DEFAULT_CONFIDENCE, help="Confidence threshold")
@@ -425,6 +432,8 @@ def main() -> int:
     args = parser.parse_args()
 
     min_calib_pts = max(4, int(args.min_calib_pts))
+    if not args.url:
+        parser.error(f"no camera URL: pass --camera-url http://<camera-ip>/stream or set {CAMERA_URL_ENV}")
     stream_url = normalize_stream_url(args.url)
     post_enabled = (not args.no_post) and (args.benchmark_frames == 0)
 
