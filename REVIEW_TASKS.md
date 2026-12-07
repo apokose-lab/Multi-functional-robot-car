@@ -61,6 +61,59 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T4.6 Add a short `CONTRIBUTING.md` (no `LICENSE` file, by decision of the human) (branch naming, commit format, build/test commands).
 - [x] T4.7 Add `.github/workflows/ci.yml`: build the three PlatformIO envs, run `pio test -e native`, build `pc-controller` on `windows-latest` and run its tests.
 
+## Phase P — Paper localisation → approach → arm pick
+
+Follows `phase-4-done` and T1.11. Phases 5 and 6 are postponed. The task list was given by the human as `PICKUP_TASKS.md`; it is kept here instead of a new top-level file (CLAUDE.md rule 1).
+
+### Context
+
+A review of the whole pick chain (camera pixel → ground position → PC map/alignment → UDP → Brain → UART → ServoArm IK) found that the formulas are self-consistent (sign conventions, frame transforms, IK equations), but the pick fails because of targets, measurement bias and control logic. Findings are numbered D1–D5 (accuracy) and K1–K6 (control/reliability). File and line references are from before Phases 1–4.
+
+Reference numbers, recomputed from today's ServoArm constants (L1 9.8, L2 7.0, L3 12.0, zBase 7.2, xOffset 5.0 cm, joint limits J1 15–165, J2 5–175, J3 0–180, preferred pitch −60°, search ±25°):
+
+| Distance from US sensor (cm), z = 3 cm | Pitch used | J1 / J2 / J3 (deg) |
+|---|---|---|
+| 10 | −60 | 106.5 / 100.8 / 122.7 |
+| 14 | −60 | 128.9 / 63.0 / 138.1 |
+| 18.5 (today's default) | −50 (fallback) | 154.2 / 19.8 / 146.0 |
+| 21 | −35 (fallback) | 159.9 / 25.7 / 119.4 |
+| ≥ 21.5 | unreachable | — |
+
+Reachable range at z = 2–4 cm: 5–21 cm from the sensor.
+
+### Rules for this phase
+
+- `[ASK]` tasks need physical measurements from the human; ask once, list all measurements together (see T-P0). Never guess them.
+- Every number that describes the robot (arm geometry, workspace, pick target, sensor offset, ball size, arm lateral offset) lives in one place: `lib/RobotConstants/RobotConstants.h` (T3.3). PC, Brain, Motion and Python read the same values (Python: a mirrored constants file in the same commit, with a test that they match).
+- Host-testable math gets native / CTest / pytest tests. Behaviour changes are marked `[BEHAVIOUR]` in the commit message.
+- After each task: build all three firmware envs, `pio test -e native`, build `pc-controller`, run `--glass-test` and `--headless-test` (Mac baseline comparison as before), `python3 -m py_compile` for Python files.
+
+### Tasks
+
+- [x] T-P0 `[ASK]` Ask the human for: (1) lateral offset of the arm base (J1 axis) from the robot centreline, +right; (2) horizontal distance J1 axis → front US sensor face; (3) J1 axis height above floor; (4) pivot distances J1–J2 and J2–J3; (5) J3 pivot → gripper grasp centre; (6) typical paper-ball diameter; (7) gripper finger opening when open; (8) camera height above floor and its position on the chassis. Record them under "Answers". If not answered, keep today's values and mark T-P8 and T-P13 `SKIPPED: waiting for measurements`. (Answered: use the values already in the repo; see Answers → T-P0.)
+- [ ] T-P1 Single source of truth for pick geometry. Add to the shared constants header: `ARM_L1_CM`, `ARM_L2_CM`, `ARM_L3_CM`, `ARM_BASE_HEIGHT_CM`, `ARM_X_OFFSET_FROM_US_CM`, `ARM_LATERAL_OFFSET_CM` (default 0), `US_OFFSET_FROM_CENTER_CM` (12.5), `PAPER_BALL_DIAMETER_CM`, `PICK_TARGET_CM`, `PICK_MIN_CM`, `PICK_MAX_CM`. Make ServoArm's `ArmGeometryConfig` defaults, the PC mission code, `arm_direct`, the Brain arm hook and `yolo_camera.py` (`--us-offset-cm`, `--grab-radius-cm` defaults) use them. Behaviour unchanged (target 18.5, limits as today).
+- [ ] T-P2 IK workspace table + tests. Host-compilable function that returns the reachable distance range for a given height using the same IK code as ServoArm (move the pure IK into a new file in `lib/ServoArm/` if needed; keep ServoArm's API). Native test: reproduce the reference table within 0.5°. Check `PICK_MIN_CM` / `PICK_MAX_CM` against it with a ≥1.5 cm margin inside the true reachable range.
+- [ ] T-P3 `[BEHAVIOUR]` D2: `PICK_TARGET_CM` = 14.0, `PICK_MIN_CM` = 8.0, `PICK_MAX_CM` = 19.0. `armStandOffMm` derived from the target: `(PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) × 10` everywhere, including the default value (fixes K6: today 230 vs 310).
+- [ ] T-P4 `[BEHAVIOUR]` D3: out-of-range distances are rejected, not clamped, at every hop (PC mission, PC `arm_direct`, Brain; ServoArm already rejects). A rejected pick returns the mission to alignment (re-approach), not to "picked". Remove the 8–30 / 8–25 / 10–21 / 12–21 clamps.
+- [ ] T-P5 `[BEHAVIOUR]` K2: never send a pick without visual confirmation. On map-based arrival, if the live camera does not see the paper within the calibrated region, rotate in place ±25° in small steps looking for it (stop-and-look, T-P6). If still not seen, count a failed attempt and go back to searching. Delete the code path that picks from `targetForwardMm` / `targetLeftMm` computed from the map.
+- [ ] T-P6 `[BEHAVIOUR]` K1: stop-and-look loop in `computeVisualAlignStep` (same name): (a) robot stopped; (b) wait for ≥3 detections captured after the stop time; (c) median x/y; (d) within tolerance → lock and pick; else one short motion step proportional to the error (rotation for y, or mecanum strafe if `ALIGN_USE_STRAFE`, default false), then (a). Step size, tolerances and minimum PWM are named constants. Remove the EMA on receive time. PC unit test against `VirtualRoomSimulator` with a 200 ms detection delay: converges within 8 steps without oscillating.
+- [ ] T-P7 Capture timestamps. Camera firmware: monotonic capture timestamp (ms) per frame in the multipart headers (`X-Timestamp`). Python: send `capture_ms` and `sent_ms` in the POST. PC: drop detections captured before the last stop (T-P6) and show the measured end-to-end latency on the dashboard. If clocks cannot be compared directly, measure the offset once on connection (camera `/status` time vs PC time) and log it.
+- [ ] T-P8 `[BEHAVIOUR]` Arm lateral offset: alignment drives the camera y toward `-ARM_LATERAL_OFFSET_CM` instead of 0. No change while the constant is 0.
+- [ ] T-P9 `[BEHAVIOUR]` K3: grasp verification. After HOLDING, the PC waits ≤1.5 s for fresh detections; if a paper is still seen within 3 cm of the locked pick position, the pick failed (`completeArmTask(..., false)`), the arm opens and parks, and the robot re-aligns once more before giving up on that paper.
+- [ ] T-P10 D5: calibration coverage. `yolo_camera.py` computes the convex hull of the calibration points; detections outside it are posted with `"in_calibrated_region": false`, and the PC does not start or continue visual alignment on them (map update only). Extend `INTERACTIVE_CALIB_TARGETS` with points at 35, 40 and 45 cm forward and ±20 / ±25 cm sideways.
+- [ ] T-P11 D1: `--calibrate-ball` in `yolo_camera.py`: a real paper ball centred on each target; record the detected box's bottom-centre pixel (median of 15 frames), fit the same homography + poly2 model, save as `camera_calibration_ball.json` and prefer it when present. Document in `python_vision/README.md`.
+- [ ] T-P12 D4/K4: Motion USB console `ikgo <dist> [h]` moves the arm (`ik` stays print-only). `armcal <dist_cmd> <dist_meas> <h_meas>` (×5) fits and prints `xOffsetCm` and `j1/j2/j3OffsetDeg` by least squares. README instructions (run `ikgo 10/12/14/16/18`, measure, enter, copy values into the constants header).
+- [ ] T-P13 `[ASK]` Apply the T-P0 measurements to the constants; re-run the T-P2 tests and update the reference table above. Recompute `PICK_TARGET_CM` as the distance where the preferred pitch solves with the largest margin to both ends; if not 14.0, explain why in the commit message.
+- [ ] T-P14 K5 (low priority): map merge radius 100 mm; skip map updates while |omega| is above the "spinning fast" threshold already used for SLAM.
+- [ ] T-P15 Docs: `README.md` "Pick pipeline" section (chain table pixel → servo, frames and units at each hop, the constants list, the two calibration procedures). Tag `phase-p-done`.
+
+### What the human tests on the robot afterwards
+
+1. Arm calibration (T-P12) on a bench, then copy values in and reflash Motion.
+2. Ball calibration (T-P11) with real paper balls.
+3. `visual_pick_test` from the dashboard, 10 attempts with the ball at different start positions within 40 cm: record hits/misses.
+4. Full mission with 3–4 balls.
+
 ## Baseline
 
 Recorded 2026-12-07 on commit 68aacd4, macOS development machine (not the Windows target), clean builds.
@@ -159,6 +212,23 @@ Sistemin tamamı Windows PC üzerinde çalışıyor: Mission Control, SLAM ve g�
 9. Dashboard, SLAM ve Python istemcisi aynı Windows PC'de; varsayılan 127.0.0.1 doğru. --lan bayrağını yine de ekle, varsayılan kapalı olsun.
 10. Evet. Kamera URL'si --camera-url argümanından veya ROBOT_CAMERA_URL ortam değişkeninden gelsin, koddaki IP'yi kaldır.
 11. CLAUDE.md değişikliğini ayrı bir "docs:" commit'i olarak sen yap.
+
+### T-P0 (Phase P)
+
+Answer (verbatim): "zaten mvcut klasorde bircok seyin olcusu calibrasyon sonuclaari donusturmesi var onlara gore hareket et"
+
+Values taken from the repo accordingly:
+
+| # | Measurement | Value | Source |
+|---|---|---|---|
+| 1 | Arm base lateral offset from centreline (+right) | 0 cm (not recorded; code assumes the arm is on the centreline) | — |
+| 2 | J1 axis → front US face, horizontal | 5.0 cm (J1 behind the sensor) | `ArmGeometryConfig::xOffsetCm` |
+| 3 | J1 axis height above floor | 7.2 cm | `ArmGeometryConfig::zBaseCm` |
+| 4 | J1–J2 / J2–J3 | 9.8 / 7.0 cm | `ArmGeometryConfig::l1Cm` / `l2Cm` |
+| 5 | J3 pivot → grasp centre | 12.0 cm | `ArmGeometryConfig::l3Cm` |
+| 6 | Paper-ball diameter | not in the repo; no constant added. Grasp height stays 3.0 cm (`defaultPickHeightCm`) | — |
+| 7 | Gripper opening | not in the repo (only servo angles, open 90° / close 30°) | `ServoArm::GRIP_OPEN` / `GRIP_CLOSE` |
+| 8 | Camera height and position | not needed: `python_vision/camera_calibration.json` maps pixels directly to cm from the front US sensor (11 points, mean 0.66 cm, leave-one-out 1.0 cm); sensor is 12.5 cm ahead of the centre | `RobotConstants::CENTER_TO_FRONT_US_MM` |
 
 ### Decisions taken during planning (approved with the Phase 0/1 plan)
 
