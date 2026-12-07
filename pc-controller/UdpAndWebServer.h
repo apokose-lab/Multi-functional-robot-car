@@ -2,6 +2,7 @@
 
 #include "CoreSlamNav.h"
 #include "RoomMissionAndSim.h"
+#include "NetProtocol.h"
 
 #include <atomic>
 #include <cstdint>
@@ -14,66 +15,11 @@
 namespace rc
 {
 
-#pragma pack(push, 1)
-struct UdpCmdPacket
-{
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'C';
-    uint8_t  version = 2;
-    uint8_t  cmdType = 0; // 0=DISCOVER, 1=DRIVE, 2=STOP, 3=WHEEL_DIAG, 4=LOCAL_DEMO, 5=ARM
-    uint32_t seq = 0;
-    int16_t  vx = 0;
-    int16_t  vy = 0;
-    int16_t  omega = 0;
-    uint8_t  pidMode = 0;
-    uint8_t  flags = 0;
-    int16_t  lidarOffsetDeg10 = 0;
-    uint8_t  armAction = 0;
-    uint8_t  checksum = 0;
-};
-
-struct UdpTelemetryPacket
-{
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'T';
-    uint8_t  version = 2;
-    uint8_t  robotState = 0;
-    uint32_t seqAck = 0;
-    uint32_t uptimeMs = 0;
-    uint8_t  safetyFlags = 0;
-    uint8_t  pidMode = 1;
-    uint8_t  driverAlive = 0;
-    int8_t   wifiRssi = 0;
-    int16_t  wheelRpm[4]{};
-    int16_t  wheelPwm[4]{};
-    int8_t   encSign[4]{1, 1, 1, 1};
-    uint16_t usMm[3]{2000, 2000, 2000};
-    uint16_t lidarSectorMm[5]{9999, 9999, 9999, 9999, 9999};
-    uint16_t lidarHz10 = 0;
-    uint8_t  armStatus = 0;
-    uint8_t  checksum = 0;
-};
-
-struct UdpScanSample
-{
-    uint16_t angleQ6;
-    uint16_t distanceQ2;
-};
-
-struct UdpScanChunkHeader
-{
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'S';
-    uint8_t  chunkIndex = 0;
-    uint8_t  chunkCount = 1;
-    uint32_t scanId = 0;
-    uint32_t scanStartMs = 0;
-    uint32_t scanEndMs = 0;
-    uint16_t pointCount = 0;
-    uint8_t  reserved = 0;
-    uint8_t  checksum = 0;
-};
-#pragma pack(pop)
+// Wire format shared with the Brain firmware (lib/RobotProtocol/NetProtocol.h).
+using UdpCmdPacket = ::NetCommandPacket;
+using UdpTelemetryPacket = ::NetTelemetryPacket;
+using UdpScanSample = ::PackedScanSample;
+using UdpScanChunkHeader = ::NetScanChunkHeader;
 
 struct EspLiveStatus
 {

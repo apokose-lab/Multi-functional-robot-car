@@ -27,14 +27,6 @@ int64_t steadyNowUs()
 }
 
 #ifdef _WIN32
-// Only the Windows socket code sends and receives packets.
-uint8_t xorChecksum(const uint8_t* bytes, size_t len)
-{
-    uint8_t x = 0;
-    for (size_t i = 0; i < len; ++i) x ^= bytes[i];
-    return x;
-}
-
 struct WinsockInit
 {
     WinsockInit()
@@ -131,7 +123,7 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
                    (!discoveredIp_.empty() ? discoveredIp_ : "255.255.255.255");
     }
 
-    pkt.checksum = xorChecksum(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt) - 1);
+    pkt.checksum = computeXorBytes(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt) - 1);
 
     sockaddr_in dest{};
     dest.sin_family = AF_INET;
@@ -204,12 +196,12 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
 void EspUdpClient::sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDeg)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType = 1; // NET_CMD_DRIVE
+    pkt.cmdType = NET_CMD_DRIVE;
     pkt.vx = static_cast<int16_t>(std::clamp(cmd.vx, -255, 255));
     pkt.vy = static_cast<int16_t>(std::clamp(cmd.vy, -255, 255));
     pkt.omega = static_cast<int16_t>(std::clamp(cmd.omega, -255, 255));
     pkt.pidMode = pidMode;
-    pkt.flags = cmd.closeApproach ? 1 : 0;
+    pkt.flags = cmd.closeApproach ? NET_FLAG_CLOSE_APPROACH : 0;
     pkt.lidarOffsetDeg10 = static_cast<int16_t>(std::lround(lidarOffsetDeg * 10.0));
     transmitPacket(pkt);
 }
@@ -226,10 +218,10 @@ void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags, uint8_t ar
 void EspUdpClient::sendArmCommand(uint8_t armAction, int16_t distMm, int16_t heightMm)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType = 5; // NET_CMD_ARM
+    pkt.cmdType = NET_CMD_ARM;
     pkt.armAction = armAction;
-    pkt.vx = distMm;
-    pkt.vy = heightMm;
+    pkt.armDistanceMm = distMm;
+    pkt.armHeightMm = heightMm;
     transmitPacket(pkt);
 }
 
@@ -264,7 +256,7 @@ void EspUdpClient::rxLoop()
         // 1. Telemetry packet ('R', 'T')
         if (n == static_cast<int>(sizeof(UdpTelemetryPacket)) && buf[0] == 'R' && buf[1] == 'T')
         {
-            const uint8_t expected = xorChecksum(buf, sizeof(UdpTelemetryPacket) - 1);
+            const uint8_t expected = computeXorBytes(buf, sizeof(UdpTelemetryPacket) - 1);
             UdpTelemetryPacket tel{};
             std::memcpy(&tel, buf, sizeof(tel));
             if (tel.checksum == expected && (tel.version == 2 || tel.version == 3))
@@ -321,7 +313,7 @@ void EspUdpClient::rxLoop()
             {
                 uint8_t savedCrc = hdr.checksum;
                 reinterpret_cast<UdpScanChunkHeader*>(buf)->checksum = 0;
-                const uint8_t computed = xorChecksum(buf, expectedBytes);
+                const uint8_t computed = computeXorBytes(buf, expectedBytes);
                 if (savedCrc == computed)
                 {
                     const auto* pts = reinterpret_cast<const UdpScanSample*>(buf + sizeof(UdpScanChunkHeader));

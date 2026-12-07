@@ -255,9 +255,9 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
 
     if (action == 1)
     {
-        // Camera-measured distance from front US sensor (mm) passed in cmd.vx; optional height (mm) in cmd.vy
-        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 18.5f;
-        const float heightCm = (cmd.vy > 0) ? constrain(cmd.vy * 0.1f, 1.0f, 15.0f) : -1.0f;
+        // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
+        const float distCm = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
+        const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
         if (heightCm > 0.0f)
         {
             wheels.armPickAt(distCm, heightCm);
@@ -271,8 +271,8 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
     }
     else if (action == 2)
     {
-        const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 16.0f;
-        const float heightCm = (cmd.vy > 0) ? constrain(cmd.vy * 0.1f, 1.0f, 15.0f) : -1.0f;
+        const float distCm = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
+        const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
         if (heightCm > 0.0f)
         {
             wheels.armDropAt(distCm, heightCm);
@@ -439,15 +439,15 @@ static DirectionalClearances buildClearances(unsigned long now)
 //   Drive:  x / d = stop,  w = wheel diag,  r = local demo
 //   Arm:    pick <dist_cm> [height_cm],  drop <dist_cm> [height_cm],
 //           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
-// Builds the same command a UDP NET_CMD_ARM packet carries (distance/height in mm in vx/vy)
+// Builds the same command a UDP NET_CMD_ARM packet carries (distance/height in mm)
 // and hands it to startArmHook().
 static void startSerialArmAction(uint8_t action, float distCm, float heightCm, unsigned long now)
 {
     NetCommandPacket cmd{};
     cmd.cmdType = NET_CMD_ARM;
     cmd.armAction = action;
-    cmd.vx = (distCm > 0.0f) ? static_cast<int16_t>(std::lround(distCm * 10.0f)) : 0;
-    cmd.vy = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
+    cmd.armDistanceMm = (distCm > 0.0f) ? static_cast<int16_t>(std::lround(distCm * 10.0f)) : 0;
+    cmd.armHeightMm = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
     startArmHook(cmd, now);
 }
 

@@ -25,6 +25,9 @@ elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../firmware/lib/LIDAR-C1")
     target_include_directories(robot_cleaner_pc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../firmware/lib/LIDAR-C1")
 endif()
 
+# Shared UDP wire format (NetProtocol.h); host-compilable, no Arduino headers.
+target_include_directories(robot_cleaner_pc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../lib/RobotProtocol")
+
 if (WIN32)
     target_link_libraries(robot_cleaner_pc PRIVATE ws2_32)
 endif()
