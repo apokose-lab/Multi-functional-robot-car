@@ -9,7 +9,7 @@ This repository is a multi-board robot project:
 | `src/ESP32_Camera/` | ESP32-S3 AI Camera firmware (MJPEG stream) | `pio run -e esp32s3_camera` |
 | `lib/` | PlatformIO libraries shared by the firmware targets | (built with the targets) |
 | `pc-controller/` | Windows C++17 Mission Control (SLAM, navigation, REST API) | `cmake -S pc-controller -B pc-controller/build && cmake --build pc-controller/build` |
-| `python_vision/` | YOLO11n paper detection client (Python) | `python -m py_compile python_vision/yolo_camera.py` |
+| `python_vision/` | YOLO11n paper detection client (Python) | `python3 -m py_compile python_vision/yolo_camera.py` |
 | `hardware/CAD/STL/` | 3D-printable parts | — |
 | `Flowcharts/` | draw.io SVG diagrams | — |
 
