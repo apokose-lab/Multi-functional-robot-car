@@ -50,7 +50,7 @@ public:
     bool start();
     void stop();
 
-    // Empty ip = automatic broadcast discovery on port 8888!
+    // Empty ip = automatic broadcast discovery on port 8888
     void setTargetIp(const std::string& ip);
 
     void sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDeg);

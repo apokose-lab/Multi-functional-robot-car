@@ -14,10 +14,10 @@
  * @brief High-reliability ESP32-S3 Brain firmware (v2.1) for autonomous room-cleaning robot car.
  *
  * Key hardware protections & upgrades:
- *  1. Anti-brownout progressive motor soft-start + zero-crossing reversal guard (eliminates 2S battery voltage dips & reboots!).
- *  2. Open-loop ramped PWM default (never slams 255 PWM when wheel encoders are unplugged/noisy).
- *  3. O(1) double-buffered 460800-baud RPLIDAR C1 UART drain (zero dropped scan packets, rock-solid 10 Hz).
- *  4. Directional safety + proportional proximity slowdown (rear obstacles NEVER block forward motion!).
+ *  1. Progressive motor soft-start + zero-crossing reversal pause, to limit 2S battery voltage dips that reset the ESP32-S3.
+ *  2. Open-loop ramped PWM default, so unplugged or noisy wheel encoders cannot drive a wheel to full PWM.
+ *  3. O(1) double-buffered 460800-baud RPLIDAR C1 UART drain, to keep the UART FIFO from overflowing at 10 Hz scans.
+ *  4. Directional safety + proportional proximity slowdown (rear obstacles never block forward motion).
  */
 
 // =============================================================================
@@ -147,7 +147,7 @@ static void updateLidar(unsigned long now)
     }
 
     int avail = LidarSerial.available();
-    if (avail > 2048) avail = 2048; // Drain full 460800-baud FIFO rapidly so ScanReceiver never desyncs!
+    if (avail > 2048) avail = 2048; // Drain full 460800-baud FIFO rapidly to reduce the chance of ScanReceiver losing sync
     for (int i = 0; i < avail; ++i)
     {
         const int c = LidarSerial.read();
@@ -205,7 +205,7 @@ static void updateLidar(unsigned long now)
         }
     }
 
-    // Transmit completed scan over UDP AFTER draining UART FIFO!
+    // Transmit completed scan over UDP after draining UART FIFO
     netLink.flushPendingScan();
 }
 
@@ -584,7 +584,7 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega, const Direc
     if (bs)
     {
         omega = 0;
-        // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning!
+        // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning
         // Skipped while LiDAR is stale, because back/spin clearances are then placeholders, not measurements.
         if (!lidarStale && vx == 0 && vy == 0)
         {
@@ -615,7 +615,7 @@ void setup()
     MotionSerial.setRxBufferSize(512);
     MotionSerial.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
 
-    LidarSerial.setRxBufferSize(8192); // 8KB RX buffer prevents any overflow at 460800 baud!
+    LidarSerial.setRxBufferSize(8192); // 8KB RX buffer prevents any overflow at 460800 baud
     LidarSerial.begin(460800, SERIAL_8N1, LIDAR_RX_PIN, LIDAR_TX_PIN);
 
     pinMode(BUZZER_PIN, OUTPUT);

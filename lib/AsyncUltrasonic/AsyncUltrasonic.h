@@ -14,7 +14,7 @@
  *     updating Front every ~48-55 ms (~18-20 Hz) inside 1.5 m without crosstalk.
  *  2. 42 ms hardware echo window (> 38 ms HC-SR04 no-echo pulse) so open corridors and specular glass
  *     cleanly report OPEN_SPACE_MM (2000 mm) and never lock up as stale / 0 mm.
- *  3. Ultra-close bumper guard: echoes < 25 mm report 0 mm (BLOCKED), NEVER open space.
+ *  3. Ultra-close bumper guard: echoes < 25 mm report 0 mm (BLOCKED), never open space.
  *  4. Fast-attack / anti-spike filter: reacts immediately on bumper contact or 2nd close reading.
  */
 class AsyncUltrasonicArray

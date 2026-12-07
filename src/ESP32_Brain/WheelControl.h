@@ -9,7 +9,7 @@
 
 enum class PidControlMode : uint8_t
 {
-    OPEN_LOOP_RAMPED = 0, // Smooth anti-brownout ramped PWM (DEFAULT — safe without encoders!)
+    OPEN_LOOP_RAMPED = 0, // Smooth anti-brownout ramped PWM (DEFAULT — safe without encoders)
     SMART_ESP_PID    = 1, // Closed-loop RPM equalizer on ESP32 (auto-falls back if encoders dead)
     DRIVER_HW_PID    = 2  // Onboard Motion 2350 Pro hardware PID
 };
@@ -18,7 +18,7 @@ enum class PidControlMode : uint8_t
  * @file WheelControl.h
  * @brief Anti-brownout Mecanum wheel controller with progressive soft-start ramping,
  *        zero-crossing H-bridge reversal protection (prevents 2x stall-current battery dips
- *        that previously reset ESP32-S3!), automatic dead-encoder detection, and 4-wheel test.
+ *        that previously reset ESP32-S3), automatic dead-encoder detection, and 4-wheel test.
  */
 class SmartWheelController
 {
@@ -35,8 +35,8 @@ public:
 
     void stopImmediate();
 
-    // Zero-lag obstacle brake: cutting PWM to 0 draws zero battery current (no brownout!)
-    // and stops the blocked axis immediately instead of coasting through a ramp!
+    // Obstacle brake: sets the blocked axis to 0 PWM without ramping (no current peak, no coasting)
+    // and stops the blocked axis immediately instead of coasting through a ramp
     void brakeBlockedAxes(bool blockX, bool blockY, bool blockSpin);
 
     void triggerBeep() { buzzerPending_ = 1; }

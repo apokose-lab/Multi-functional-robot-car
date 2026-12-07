@@ -39,10 +39,10 @@ public:
 
     void sendTelemetry(NetTelemetryPacket& pkt);
 
-    // O(1) double-buffered point capture so 460800-baud UART never stalls on UDP transmission!
+    // O(1) double-buffered point capture so the 460800-baud UART drain does not wait for UDP transmission
     void pushLidarPoint(const ScanPoint& pt, unsigned long now);
 
-    // Called outside UART byte-drain loop so LiDAR RX FIFO never overflows!
+    // Called outside UART byte-drain loop to keep the LiDAR RX FIFO from overflowing
     void flushPendingScan();
 
     bool hasActivePeer(unsigned long maxIdleMs = 6000) const

@@ -136,8 +136,8 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
     const int sent = sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
                             reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
 
-    // Probe all local subnet broadcasts (including Windows Mobile Hotspot 192.168.137.255!)
-    // and 192.168.4.1 (SoftAP default) whenever not yet connected — even if a manual IP had a typo!
+    // Probe all local subnet broadcasts (including Windows Mobile Hotspot 192.168.137.255)
+    // and 192.168.4.1 (SoftAP default) whenever not yet connected — even if a manual IP had a typo
     bool     isConn = false;
     uint32_t curSeq = 0;
     {
@@ -270,7 +270,7 @@ void EspUdpClient::rxLoop()
                 discoveredIp_       = ipStr;
                 if (wasDisconnected && !configuredIp_.empty() && configuredIp_ != ipStr)
                 {
-                    configuredIp_ = ipStr; // Auto-heal manual IP typo when real ESP32 responds!
+                    configuredIp_ = ipStr; // Auto-heal manual IP typo when real ESP32 responds
                 }
                 status_.connected = true;
                 status_.peerIp    = ipStr;
@@ -456,7 +456,7 @@ void LocalHttpServer::acceptLoop()
         if (cs == INVALID_SOCKET) continue;
 
         // Dispatch every HTTP connection concurrently so Chrome's idle speculative pre-connect
-        // sockets NEVER block /api/state or WASD /api/control!
+        // sockets never block /api/state or WASD /api/control
         if (activeWorkers_.load() < 32)
         {
             ++activeWorkers_;

@@ -571,11 +571,11 @@ bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm)
     enqueueMove(2, sol.j3Deg, false);
     // 3. Lower base smoothly onto the object
     enqueueMove(0, sol.j1Deg, false);
-    // 4. Grasp object (J4 stays energized at GRIP_CLOSE to hold torque!)
+    // 4. Grasp object (J4 stays energized at GRIP_CLOSE to hold torque)
     enqueueMove(3, GRIP_CLOSE, false);
     // 5. Lift object cleanly off the floor
     enqueueMove(0, j1Hover, false);
-    // 6. Fold top-down (J3 -> J2 -> J1) to carry/rest pose WITHOUT releasing J4
+    // 6. Fold top-down (J3 -> J2 -> J1) to carry/rest pose without releasing J4
     enqueueMove(2, config_.carryJ3Deg, false);
     enqueueMove(1, config_.carryJ2Deg, false);
     enqueueMove(0, config_.carryJ1Deg, false);

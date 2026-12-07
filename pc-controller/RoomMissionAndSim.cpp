@@ -160,7 +160,7 @@ int RoomCoverageMission::reportPaperRelative(Pose2D robotPose, double forwardMm,
 
 int RoomCoverageMission::reportPaperWorld(Vec2 worldMm, double confidence)
 {
-    // Ignore papers already resting inside the Home Base drop-off zone!
+    // Ignore papers already resting inside the Home Base drop-off zone
     if (std::hypot(worldMm.x - homeBase_.x, worldMm.y - homeBase_.y) <= baseDropRadiusMm_)
     {
         return -1;
@@ -298,7 +298,7 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
         return cmd;
     }
 
-    // Phase 3: Both y and x are inside tolerance -> hold stopped for 0.35s to settle, then PICK!
+    // Phase 3: Both y and x are inside tolerance -> hold stopped for 0.35s to settle, then PICK
     if (visualSettleStartSec_ < 0.0)
     {
         visualSettleStartSec_ = nowSec;
@@ -411,7 +411,7 @@ void RoomCoverageMission::markCameraFrustumInspected(const FastSlam2D& slam, Pos
     }
 
     // Raycast top-mounted camera trapezoid [minDistMm .. maxDistMm] across [-fov/2 .. +fov/2].
-    // Rays stop immediately on '#' obstacles so occluded pockets behind furniture stay UNINSPECTED!
+    // Rays stop immediately on '#' obstacles so occluded pockets behind furniture stay UNINSPECTED
     const double  halfFovRad = 0.5 * camCfg_.fovDeg * (PI / 180.0);
     constexpr int NUM_RAYS   = 65;
     for (int i = 0; i <= NUM_RAYS; ++i)
@@ -429,7 +429,7 @@ void RoomCoverageMission::markCameraFrustumInspected(const FastSlam2D& slam, Pos
             const char st = slam.cellState(cell);
             if (st == '#')
             {
-                break; // Camera line-of-sight blocked by wall/furniture!
+                break; // Camera line-of-sight blocked by wall/furniture
             }
             if (r >= camCfg_.minDistMm && st == '.')
             {
@@ -556,7 +556,7 @@ std::optional<Pose2D> RoomCoverageMission::chooseBestSearchGoal(const FastSlam2D
     }
 
     // Collect uninspected reachable floor cells that belong to a paper-sized patch (>= 2 neighbors),
-    // ignoring 1-pixel (5cm) wall-discretization artifacts wedged in sharp 90-deg corners!
+    // ignoring 1-pixel (5cm) wall-discretization artifacts wedged in sharp 90-deg corners
     std::vector<GridCell> uninspected;
     int                   minCol = N, maxCol = 0, minRow = N, maxRow = 0;
     for (int r = 1; r < N - 1; ++r)
@@ -585,9 +585,9 @@ std::optional<Pose2D> RoomCoverageMission::chooseBestSearchGoal(const FastSlam2D
         }
     }
 
-    // 2. Boustrophedon Sweep + Camera Vantage-Point Selection over uninspected floor!
+    // 2. Boustrophedon Sweep + Camera Vantage-Point Selection over uninspected floor
     // Critically: verify unobstructed camera line-of-sight (no '#' wall between stand and target)
-    // so the robot NEVER tries to "look through" a thin divider wall or box!
+    // so the robot never tries to "look through" a thin divider wall or box
     auto cameraCanSee = [&](GridCell from, GridCell to) -> bool
     {
         int       x0 = from.col, y0 = from.row;
@@ -637,7 +637,7 @@ std::optional<Pose2D> RoomCoverageMission::chooseBestSearchGoal(const FastSlam2D
             const Vec2     standWorld    = FastSlam2D::cellToWorld(stand);
             const double   distFromRobot = std::hypot(standWorld.x - pose.x, standWorld.y - pose.y);
 
-            // Find centroid of nearby VISIBLE uninspected floor within camera range
+            // Find centroid of nearby visible uninspected floor within camera range
             double sumX = 0.0, sumY = 0.0;
             int    gainCount         = 0;
             int    earliestLaneBonus = 0;
@@ -683,7 +683,7 @@ std::optional<Pose2D> RoomCoverageMission::chooseBestSearchGoal(const FastSlam2D
         }
     }
 
-    // 3. If all currently mapped floor is inspected, advance to nearest LiDAR Exploration Frontier!
+    // 3. If all currently mapped floor is inspected, advance to nearest LiDAR Exploration Frontier
     if (!frontierCells.empty())
     {
         GridCell bestFront = frontierCells.front();
@@ -714,7 +714,7 @@ std::optional<Pose2D> RoomCoverageMission::chooseBestSearchGoal(const FastSlam2D
         }
     }
 
-    // Entire reachable room has been mapped AND 100% swept by the camera FoV!
+    // Entire reachable room has been mapped and 100% swept by the camera FoV
     if (inspectableFreeCount < 20)
     {
         // Map just started initializing; spin slightly in place to gather full surroundings
@@ -728,7 +728,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::update(const FastSlam2D& s
                                                              Pose2D pose, const MotionTuning& tuning, double nowSec)
 {
     auto step = planStep(slam, nav, pose, tuning, nowSec);
-    // Inform UI if close to mapped ultrasonic obstacle, without locking up manual/escape turns!
+    // Inform UI if close to mapped ultrasonic obstacle, without locking up manual/escape turns
     step.mappedTurnBlocked =
         (step.drive.vx == 0 && step.drive.vy == 0 && step.drive.omega != 0) && slam.sonarBlocksTurn(pose);
     return step;
@@ -739,7 +739,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
 {
     MissionStep step{};
 
-    // Standalone Visual Align & Pick Test works even BEFORE LiDAR/SLAM is initialized!
+    // Standalone Visual Align & Pick Test works even before LiDAR/SLAM is initialized
     if (stage_ == MissionStage::VISUAL_PICK_TEST)
     {
         bool   readyToPick  = false;
@@ -822,7 +822,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
     }
 
     // Autonomous Room Clean State Machine:
-    // Priority 1: While searching, immediately interrupt if a PENDING paper is spotted!
+    // Priority 1: While searching, immediately interrupt if a PENDING paper is spotted
     if (stage_ == MissionStage::SEARCHING_ROOM)
     {
         int    bestIdx  = -1;
@@ -856,7 +856,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
         else
         {
             // When real calibrated camera sees a paper within close visual-servoing range (<= 45 cm),
-            // use closed-loop camera alignment (rotate y->0, then drive x->target) for mm-accurate pickup!
+            // use closed-loop camera alignment (rotate y->0, then drive x->target) to align for pickup
             const bool useLiveVisualServo = liveCam_.valid && (nowSec - liveCam_.updatedAtSec <= 0.50) &&
                                             (liveCam_.xCm <= 45.0) && (std::abs(liveCam_.yCm) <= 28.0);
 
@@ -903,7 +903,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
 
                     if (navRes.arrived)
                     {
-                        // Compute exact body-frame coordinates of the paper for the 4-DOF arm!
+                        // Compute exact body-frame coordinates of the paper for the 4-DOF arm
                         const double dx                = paperPos.x - pose.x;
                         const double dy                = paperPos.y - pose.y;
                         const double c                 = std::cos(pose.yaw);
@@ -1038,7 +1038,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
             searchTargetPickedAtSec_ = nowSec;
             if (!currentSearchTarget_.has_value())
             {
-                // Room is 100% swept! Drive home to Base (0,0) to finish cleanly!
+                // Room is 100% swept. Drive home to Base (0,0) to finish cleanly
                 activePaperIdx_ = -1;
                 stage_          = MissionStage::RETURNING_TO_BASE;
             }
@@ -1068,30 +1068,30 @@ VirtualRoomSimulator::VirtualRoomSimulator()
 
 void VirtualRoomSimulator::resetScenario()
 {
-    // Robot starts at (0, 0) WITH A WALL JUST 9 CM BEHIND ITS REAR BUMPER (x = -220mm)!
-    // This immediately demonstrates that rear obstacles NEVER block forward motion!
+    // Robot starts at (0, 0) WITH A WALL JUST 9 CM BEHIND ITS REAR BUMPER (x = -220mm)
+    // This immediately demonstrates that rear obstacles never block forward motion
     pose_  = {0.0, 0.0, 0.0};
     vxMmS_ = vyMmS_ = omegaRadS_ = 0.0;
     scanTimerSec_                = 0.2; // Trigger immediate initial scan
 
     boxes_.clear();
     // Outer room walls (3.6m x 3.0m room: x in [-220 .. 3380], y in [-1500 .. 1500])
-    boxes_.push_back({-280.0, -1560.0, -220.0, 1560.0});  // Rear wall right behind Home Base!
+    boxes_.push_back({-280.0, -1560.0, -220.0, 1560.0});  // Rear wall right behind Home Base
     boxes_.push_back({3380.0, -1560.0, 3440.0, 1560.0});  // Far front wall
     boxes_.push_back({-280.0, 1500.0, 3440.0, 1560.0});   // Left wall
     boxes_.push_back({-280.0, -1560.0, 3440.0, -1500.0}); // Right wall
 
-    // Interior furniture / obstacles (creating blind spots behind them!)
+    // Interior furniture / obstacles (creating blind spots behind them)
     boxes_.push_back({1150.0, 150.0, 1650.0, 650.0});   // Center-left box/table
     boxes_.push_back({2150.0, -900.0, 2550.0, -350.0}); // Far-right cabinet
     boxes_.push_back({850.0, -1500.0, 1020.0, -820.0}); // Short divider wall
 
-    // Low floor obstacle (e.g., 8cm book/shoebox): INVISIBLE to top-mounted LiDAR,
-    // detected ONLY by HC-SR04 ultrasonics and fused into the 2D SLAM map!
+    // Low floor obstacle (e.g., 8cm book/shoebox): invisible to top-mounted LiDAR,
+    // detected only by HC-SR04 ultrasonics and fused into the 2D SLAM map
     lowBoxes_.clear();
     lowBoxes_.push_back({1720.0, -240.0, 1980.0, 40.0});
 
-    // Scatter 4 crumpled paper balls across the room (including behind obstacles!)
+    // Scatter 4 crumpled paper balls across the room (including behind obstacles)
     simFloorPapers_.clear();
     simFloorPapers_.push_back({950.0, -320.0});
     simFloorPapers_.push_back({2050.0, 780.0});
@@ -1272,7 +1272,7 @@ bool VirtualRoomSimulator::step(DriveCmd cmd, double dtSec, int16_t outWheelRpm[
     outUsMm[1] = static_cast<uint16_t>(sampleSonar(PI / 2, 100, 8));
     outUsMm[2] = static_cast<uint16_t>(sampleSonar(-PI / 2, 100, 8));
 
-    // 10 Hz 360-point synthetic RPLIDAR C1 scan (only sees tall walls/furniture, shoots OVER lowBoxes_!)
+    // 10 Hz 360-point synthetic RPLIDAR C1 scan (only sees tall walls/furniture, shoots over lowBoxes_)
     scanTimerSec_ += dtSec;
     if (scanTimerSec_ >= 0.10)
     {

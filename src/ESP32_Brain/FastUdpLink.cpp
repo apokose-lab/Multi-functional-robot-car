@@ -5,7 +5,7 @@ void FastUdpLink::begin()
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);              // Eliminate Wi-Fi modem sleep lag spikes
-    WiFi.setTxPower(WIFI_POWER_15dBm); // Reduce peak RF current spikes on shared 5V/3.3V rail!
+    WiFi.setTxPower(WIFI_POWER_15dBm); // Reduce peak RF current spikes on shared 5V/3.3V rail
     WiFi.setAutoReconnect(true);
     WiFi.begin(STA_SSID, STA_PASS);
     bootMs_ = millis();
@@ -96,7 +96,7 @@ void FastUdpLink::pushLidarPoint(const ScanPoint& pt, unsigned long now)
             readyStartMs_ = scanStartMs_;
             readyEndMs_   = now;
             readyCount_   = count_;
-            activeBufIdx_ ^= 1; // Swap double buffer in O(1) without blocking UART!
+            activeBufIdx_ ^= 1; // Swap double buffer in O(1) without blocking UART
             hasReadyScan_ = true;
         }
         sync_        = true;

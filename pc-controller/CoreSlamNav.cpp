@@ -149,7 +149,7 @@ float FastSlam2D::sampleLikelihood(Vec2 worldPt) const
 
 void FastSlam2D::clearRobotFootprint(Pose2D pose)
 {
-    // Clear LiDAR and sonar artifacts ONLY strictly inside the physical 250x200mm chassis interior (<= 105mm),
+    // Clear LiDAR and sonar artifacts only strictly inside the physical 250x200mm chassis interior (<= 105mm),
     // preserving adjacent side glass / obstacles at 150mm+ from robot center.
     const GridCell center = worldToCell({pose.x, pose.y});
     for (int dr = -2; dr <= 2; ++dr)
@@ -202,8 +202,8 @@ void FastSlam2D::integrateUltrasonicObstacles(Pose2D pose, const uint16_t usMm[3
         const double dist = static_cast<double>(usMm[ch]);
 
         // Glass-Safe Persistence:
-        // Open space or oblique specular bounce off glass (>= 1950mm) MUST NEVER erase existing
-        // usObstacle_ glass cells! Only a finite measured echo behind a cell proves clear air.
+        // Open space or oblique specular bounce off glass (>= 1950mm) must never erase existing
+        // usObstacle_ glass cells. Only a finite measured echo behind a cell proves clear air.
         if (dist >= 1950.0)
         {
             pendingSonar_[ch] = {-1, -1};
@@ -214,7 +214,7 @@ void FastSlam2D::integrateUltrasonicObstacles(Pose2D pose, const uint16_t usMm[3
         const double latFwd  = -m.dirLeft;
         const double latLeft = m.dirFwd;
 
-        // 1. Decay previously marked ultrasonic cells ONLY when a finite measured echo (< 1900mm)
+        // 1. Decay previously marked ultrasonic cells only when a finite measured echo (< 1900mm)
         // proves sound passed cleanly through that corridor and bounced off a farther wall.
         if (dist < 1900.0)
         {
@@ -505,7 +505,7 @@ void FastSlam2D::rebuildClearanceField()
         for (int c = minObsCol_; c <= maxObsCol_; ++c)
         {
             const int idx = r * GRID_SIZE + c;
-            // Navigation clearance fuses confirmed LiDAR walls AND Ultrasonic low obstacles!
+            // Navigation clearance fuses confirmed LiDAR walls and Ultrasonic low obstacles
             if (evidence_[idx] >= OCC_THRESH || usObstacle_[idx] >= 10)
             {
                 clearanceMm_[idx] = 0.0f;
@@ -685,7 +685,7 @@ FastSlam2D::SlamResult FastSlam2D::processScan(const std::vector<RawLidarSample>
         return best;
     };
 
-    // Wide 3-stage search tracks cleanly from LiDAR alone even without wheel encoders!
+    // Wide 3-stage search tracks cleanly from LiDAR alone even without wheel encoders
     const int  coarseXy  = lost_ ? 9 : 6;
     const int  coarseYaw = (lost_ || isSpinningFast) ? 8 : 6;
     const auto c1        = searchWindow(prior, coarseXy, 50.0, coarseYaw, 4.0 * PI / 180.0);
@@ -877,9 +877,9 @@ std::vector<Vec2> HolonomicNavigator::findSmoothPath(const FastSlam2D& slam, Vec
             const bool  nearGoal = std::hypot(vw.x - goalPos.x, vw.y - goalPos.y) <= 260.0;
             const float reqClear = nearGoal ? nearGoalFloor : minClearanceMm;
 
-            // KEY MATHEMATICAL GUARANTEE:
+            // Clearance rule:
             // Normal cells require vClear >= minClearanceMm (relaxing cleanly near Home Base walls).
-            // If starting near a wall (uClear < reqClear), ANY clearance-increasing step is permitted!
+            // If starting near a wall (uClear < reqClear), any clearance-increasing step is permitted
             if (vClear < reqClear && !(vClear > uClear && vClear >= 50.0f) && v != goal)
             {
                 continue;
@@ -1067,7 +1067,7 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(const FastSlam2
     }
 
     // Desired heading: keep 0-deg Front Ultrasonic + 64-deg Camera aimed along path while cruising,
-    // and blend into goalYawRad only inside final 240mm docking zone!
+    // and blend into goalYawRad only inside final 240mm docking zone
     double desiredYaw = std::atan2(dy, dx);
     if (goalYawRad.has_value() && distToGoal <= 240.0)
     {
@@ -1078,7 +1078,7 @@ HolonomicNavigator::NavOutput HolonomicNavigator::computeControl(const FastSlam2
     const float    curClear           = slam.obstacleClearanceMm(curCell);
     const bool     turnBlockedBySonar = slam.sonarBlocksTurn(currentPose);
 
-    // 1. Rotate toward the planned path FIRST whenever misaligned (> 22 deg) and free to spin!
+    // 1. Rotate toward the planned path first whenever misaligned (> 22 deg) and free to spin
     //    Prevents pointless left-right strafing when the nose happens to face an obstacle.
     if (distToGoal > 240.0 && std::abs(yawErr) > (22.0 * PI / 180.0) && !turnBlockedBySonar)
     {

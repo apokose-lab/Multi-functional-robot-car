@@ -48,8 +48,8 @@ struct ArmTaskInfo
     uint32_t      taskId  = 0;
     ArmActionType action  = ArmActionType::NONE;
     int           paperId = -1;
-    // Exact residual position of the paper in robot body frame (mm) when stopped for pickup,
-    // so the friend's 4-DOF arm inverse kinematics can grab with millimeter precision!
+    // Residual position of the paper in the robot body frame (mm) when stopped for pickup,
+    // passed to the 4-DOF arm inverse kinematics
     double targetForwardMm = 230.0;
     double targetLeftMm    = 0.0;
     // Exact distance from front ultrasonic sensor face (cm) for ServoArm::cmdPick/cmdDrop
@@ -169,7 +169,7 @@ private:
     double          armStandOffMm_    = 230.0; // Distance from robot center to paper grab point
     double          visualPickDistCm_ = 18.5;  // Target visual-servo pickup distance from front US sensor (cm)
     double          baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
-    bool            autoSimArm_ = true; // Default ON for effortless solo testing; uncheck when real arm connected!
+    bool            autoSimArm_ = true; // Default ON so missions can be tested without the arm; uncheck when the real arm is connected
     bool            standaloneVisualPick_ = false;
     bool            visualYawAligned_     = false;
     double          visualSettleStartSec_ = -1.0;
@@ -245,7 +245,7 @@ private:
     double scanTimerSec_ = 0.0;
 
     std::vector<BoxObstacle> boxes_;
-    std::vector<BoxObstacle> lowBoxes_; // Low obstacles invisible to LiDAR, seen ONLY by Ultrasonics!
+    std::vector<BoxObstacle> lowBoxes_; // Low obstacles invisible to LiDAR, seen only by Ultrasonics
     std::vector<Vec2>        simFloorPapers_;
 };
 

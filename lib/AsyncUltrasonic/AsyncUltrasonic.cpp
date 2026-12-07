@@ -55,8 +55,8 @@ void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
     const float med = median3(ch.samplesMm[0], ch.samplesMm[1], ch.samplesMm[2]);
 
     // Fast-attack approaching obstacle rule:
-    // If both the new ping and the previous ping see an object (< 950 mm), react IMMEDIATELY
-    // to the closer distance without waiting for a 3-sample median!
+    // If both the new ping and the previous ping see an object (< 950 mm), react immediately
+    // to the closer distance without waiting for a 3-sample median
     if (mm < 650.0f && prevMm < 950.0f)
     {
         ch.filteredMm = std::min(mm, med);
@@ -161,7 +161,7 @@ void ARDUINO_ISR_ATTR AsyncUltrasonicArray::handleEdge(uint8_t idx)
 {
     if (idx != activeIdx_)
     {
-        return; // Ignore crosstalk or bounce on inactive channels!
+        return; // Ignore crosstalk or bounce on inactive channels
     }
     Channel& ch = channels_[idx];
     if (ch.echoDone) return;

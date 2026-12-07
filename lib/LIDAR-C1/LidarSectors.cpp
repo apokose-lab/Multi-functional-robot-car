@@ -56,12 +56,12 @@ bool LidarSectorAccumulator::push(const ScanPoint& point, LidarSectors& complete
     const float corridorHalfWidth  = halfWidth + geometry.marginMm;
     const float corridorHalfLength = halfLength + geometry.marginMm;
 
-    // Front corridor (ONLY x > halfLength! Obstacles behind NEVER affect frontMm!)
+    // Front corridor (only x > halfLength. Obstacles behind never affect frontMm)
     if (x > halfLength && std::fabs(y) <= corridorHalfWidth)
     {
         updateNearest(current.frontMm, x - halfLength);
     }
-    // Back corridor (ONLY x < -halfLength! Used strictly when reversing vx < 0)
+    // Back corridor (only x < -halfLength. Used strictly when reversing vx < 0)
     else if (x < -halfLength && std::fabs(y) <= corridorHalfWidth)
     {
         updateNearest(current.backMm, -x - halfLength);

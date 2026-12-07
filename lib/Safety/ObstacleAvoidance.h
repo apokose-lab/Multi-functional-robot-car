@@ -109,7 +109,7 @@ inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega, 
     {
         blocked |= SAFETY_BLOCK_RIGHT;
     }
-    // Check tight corner spin clearance ONLY on pure in-place rotation so steering never locks!
+    // Check tight corner spin clearance only on pure in-place rotation so steering never locks
     if (vx == 0 && vy == 0 && omega != 0 && c.spinMm <= spinStopMm)
     {
         blocked |= SAFETY_BLOCK_SPIN;

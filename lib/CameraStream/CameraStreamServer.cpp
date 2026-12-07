@@ -63,7 +63,7 @@ esp_err_t CameraStreamServer::streamHandler(httpd_req_t* request)
         txBuf[totalLen - 2] = '\r';
         txBuf[totalLen - 1] = '\n';
 
-        // Return DMA frame buffer IMMEDIATELY before network TX so OV3660 DMA never overflows
+        // Return DMA frame buffer immediately before network TX so OV3660 DMA never overflows
         camera->releaseImage(frame);
 
         const esp_err_t result = httpd_resp_send_chunk(request, txBuf.data(), totalLen);

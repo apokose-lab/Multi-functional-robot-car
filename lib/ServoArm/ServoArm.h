@@ -23,7 +23,7 @@
  *   - GP2 (Servo 3, PWM1-A): J2      - Mid / Elbow     (DFRobot SER0049)
  *   - GP3 (Servo 4, PWM1-B): J3      - Wrist           (TowerPro MG90S)
  *   - GP4 (Servo 5, PWM2-A): J4_GRIP - Gripper         (TowerPro MG90S)
- *   (No PWM slice overlap with DC motors on GP8..GP15 / Slices 4..7!)
+ *   (No PWM slice overlap with DC motors on GP8..GP15 / Slices 4..7)
  */
 
 /**

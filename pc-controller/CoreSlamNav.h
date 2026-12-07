@@ -76,7 +76,7 @@ public:
     void integrateWheelOdometry(const int16_t rpm[4], double dtSec);
 
     // Fuses 3x HC-SR04 ultrasonic clearances [Front, Left, Right] (mm) into the 2D SLAM map
-    // so low obstacles invisible to the top-mounted LiDAR are mapped & routed around!
+    // so low obstacles invisible to the top-mounted LiDAR are mapped & routed around
     void integrateUltrasonicObstacles(Pose2D pose, const uint16_t usMm[3]);
 
     struct SlamResult
@@ -169,7 +169,7 @@ public:
     };
 
     // Plans collision-free smoothed path & computes simultaneous (vx, vy, omega) Mecanum command.
-    // GUARANTEED NEVER TO BLOCK FORWARD/ESCAPE MOTION WHEN AN OBSTACLE IS BEHIND THE ROBOT!
+    // An obstacle behind the robot does not block forward or escape motion.
     NavOutput computeControl(const FastSlam2D& slam, Pose2D currentPose, Vec2 goalPos, std::optional<double> goalYawRad,
                              const MotionTuning& tuning, bool allowUnknownCells = true, bool closeApproach = false);
 

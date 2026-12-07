@@ -27,8 +27,8 @@ namespace
 struct SystemRuntime
 {
     std::mutex mtx;
-    bool       simMode        = true; // Starts in built-in Room Simulator for instant 1-click testing!
-    uint8_t    pidMode        = 0; // 0 = Smooth Open-Loop PWM (prevents battery brownout when encoders are unplugged!)
+    bool       simMode        = true; // Starts in the built-in room simulator so the dashboard works without hardware
+    uint8_t    pidMode        = 0; // 0 = Smooth Open-Loop PWM (prevents battery brownout when encoders are unplugged)
     double     lidarOffsetDeg = 0.0;
 
     FastSlam2D           slam;
@@ -85,11 +85,11 @@ std::string encodeMapRle(const FastSlam2D& slam, const RoomCoverageMission& miss
             char           st = slam.cellState(cell);
             if (st == '#' && slam.isUltrasonicObstacle(cell))
             {
-                st = 'U'; // Low obstacle detected by HC-SR04 ultrasonics (invisible to LiDAR)!
+                st = 'U'; // Low obstacle detected by HC-SR04 ultrasonics (invisible to LiDAR)
             }
             else if (st == '.' && mission.isCellInspected(cell))
             {
-                st = ','; // Free AND camera-inspected!
+                st = ','; // Free and camera-inspected
             }
             if (runLen == 0)
             {
@@ -432,7 +432,7 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
             const std::string ip = jsonString(body, "ip").value_or("");
             udp.setTargetIp(ip);
             rt.simMode = false;
-            rt.mission.setAutoSimulateArm(false); // Real 4-DOF arm active by default on real robot!
+            rt.mission.setAutoSimulateArm(false); // Real 4-DOF arm active by default on real robot
             rt.hwArmTaskId  = 0;
             rt.hwArmSawBusy = false;
             rt.slam.reset();
@@ -718,7 +718,7 @@ int main(int argc, char** argv)
                 rt.hwArmSawBusy = false;
                 if (rt.mission.stage() == MissionStage::IDLE || rt.mission.stage() == MissionStage::MISSION_COMPLETE)
                 {
-                    // Keep UDP link alive with zero-velocity ping so discovery & live telemetry stay active!
+                    // Keep UDP link alive with zero-velocity ping so discovery & live telemetry stay active
                     udp.sendDrive({0, 0, 0, false}, rt.pidMode, rt.lidarOffsetDeg);
                 }
                 else

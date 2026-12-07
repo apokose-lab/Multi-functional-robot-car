@@ -219,7 +219,7 @@ void MotorPID::update(uint32_t intervalMs)
         float        pulses  = (dA > 0) ? (float)delta : ((float)dB * cmdSign);
         float        rawRPM  = (pulses / PULSES_PER_REV) * (60.0f / dt);
 
-        // Auto-detect inverted quadrature Phase A/B wiring (prevents M2 PID runaway!)
+        // Auto-detect inverted quadrature Phase A/B wiring (prevents M2 PID runaway)
         if (abs(appliedPWM_[i]) >= 55 && fabsf(rawRPM) >= 8.0f &&
             ((appliedPWM_[i] > 0 && rawRPM < 0.0f) || (appliedPWM_[i] < 0 && rawRPM > 0.0f)))
         {

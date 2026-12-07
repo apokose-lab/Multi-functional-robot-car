@@ -202,7 +202,7 @@ static void handleUsbDebugCommands()
 
 void setup()
 {
-    // 1. Initialize all 5 servo PWM channels at 0% duty (LOW / relaxed) IMMEDIATELY on boot
+    // 1. Initialize all 5 servo PWM channels at 0% duty (LOW / relaxed) immediately on boot
     arm.begin();
 
     // 2. Initialize H-bridge 20kHz PWM outputs and quadrature encoder interrupts for M1..M4

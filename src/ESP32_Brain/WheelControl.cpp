@@ -104,7 +104,7 @@ void SmartWheelController::update()
     }
 
     // Anti-brownout progressive soft-start (+7 PWM per 20ms = ~0.28s ramp to 100 PWM)
-    // + instant crisp braking (-38 PWM per 20ms) + mandatory zero-crossing pause on reversals!
+    // + faster braking (-38 PWM per 20ms) + zero-crossing pause on reversals
     rampedVx_    = slewStep(rampedVx_, static_cast<float>(targetVx_), 7.5f, 38.0f);
     rampedVy_    = slewStep(rampedVy_, static_cast<float>(targetVy_), 7.5f, 38.0f);
     rampedOmega_ = slewStep(rampedOmega_, static_cast<float>(targetOmega_), 8.0f, 40.0f);
@@ -182,7 +182,7 @@ void SmartWheelController::sendArmCommand(ArmCommandType cmd, uint8_t jointId, f
 
 float SmartWheelController::slewStep(float current, float target, float accelStep, float decelStep)
 {
-    // Mandatory zero-crossing pause on direction reversal prevents 2x stall-current battery sag!
+    // Mandatory zero-crossing pause on direction reversal prevents 2x stall-current battery sag
     if (current != 0.0f && (target * current < 0.0f))
     {
         if (std::fabs(current) <= decelStep) return 0.0f;

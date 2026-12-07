@@ -8,7 +8,7 @@ struct LidarSectors
 
     // Clearances measured outward from the physical chassis edges (mm).
     // If no LiDAR ray hits inside a sector during a valid rotation, it defaults to OPEN_MM (clear),
-    // NEVER to "unknown/blocked"!
+    // never to "unknown/blocked"
     float        frontMm     = OPEN_MM;
     float        backMm      = OPEN_MM;
     float        leftMm      = OPEN_MM;
