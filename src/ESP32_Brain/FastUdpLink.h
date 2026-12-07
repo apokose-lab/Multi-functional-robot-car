@@ -29,8 +29,8 @@ enum NetCmdType : uint8_t
 enum NetCmdFlags : uint8_t
 {
     NET_FLAG_CLOSE_APPROACH = 1 << 0,
-    NET_FLAG_BEEP           = 1 << 1,
-    NET_FLAG_BYPASS_SAFETY  = 1 << 2
+    NET_FLAG_BEEP           = 1 << 1
+    // Bit 2 is reserved: it was a safety-bypass flag that the PC never sent; removed.
 };
 
 struct NetCommandPacket

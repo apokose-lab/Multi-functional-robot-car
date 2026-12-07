@@ -726,14 +726,12 @@ void loop()
         else
         {
             const bool closeApproach = (activeCmd.flags & NET_FLAG_CLOSE_APPROACH) != 0;
-            const bool bypassSafety  = (activeCmd.flags & NET_FLAG_BYPASS_SAFETY) != 0;
 
             int16_t safeVx = activeCmd.vx;
             int16_t safeVy = activeCmd.vy;
             int16_t safeOmega = activeCmd.omega;
 
-            if (!bypassSafety)
-                safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach, lidarStale);
+            safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach, lidarStale);
 
             const auto pidMode = activeCmd.pidMode <= 2
                 ? static_cast<PidControlMode>(activeCmd.pidMode)
