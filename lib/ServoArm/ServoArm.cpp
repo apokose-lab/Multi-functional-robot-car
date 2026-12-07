@@ -10,22 +10,17 @@
  *        and 2D 3-DOF Inverse Kinematics engine for the Cytron Motion 2350 Pro.
  */
 
-namespace
-{
-constexpr float kDegToRad = 0.017453292519943295f;
-constexpr float kRadToDeg = 57.29577951308232f;
-} // namespace
-
 ServoArm::ServoArm()
 {
     // Initialize joint definitions matching the verified Arduino R4 parameters,
     // with J3 resting / auto-release angle set to PARK_J3 (0.0 deg).
     // All joints boot detached (0% duty) assuming physical arm rests near rest pose.
-    joints_[0] = {15.0f, 165.0f, PARK_J1, PARK_J1, PARK_J1, PARK_J1, 110, 145,
+    constexpr ArmJointLimits kLimits{};
+    joints_[0] = {kLimits.j1MinDeg, kLimits.j1MaxDeg, PARK_J1, PARK_J1, PARK_J1, PARK_J1, 110, 145,
                   0,     0,      false,   false,   false,   false,   0}; // J1: Base (Dual SER0049)
-    joints_[1] = {5.0f, 175.0f, PARK_J2, PARK_J2, PARK_J2, PARK_J2, 45, 75,
+    joints_[1] = {kLimits.j2MinDeg, kLimits.j2MaxDeg, PARK_J2, PARK_J2, PARK_J2, PARK_J2, 45, 75,
                   0,    0,      false,   false,   false,   false,   0}; // J2: Mid  (SER0049)
-    joints_[2] = {0.0f, 180.0f, PARK_J3, PARK_J3, PARK_J3, PARK_J3, 30, 50,
+    joints_[2] = {kLimits.j3MinDeg, kLimits.j3MaxDeg, PARK_J3, PARK_J3, PARK_J3, PARK_J3, 30, 50,
                   0,    0,      false,   false,   false,   false,   0}; // J3: Wrist (MG90S)
     joints_[3] = {GRIP_MIN, GRIP_MAX, PARK_J4, PARK_J4, PARK_J4, PARK_J4, 25, 40,
                   0,        0,        false,   false,   false,   false,   0}; // J4: Gripper (MG90S)
@@ -425,120 +420,27 @@ void ServoArm::update()
 // ============================================================================
 // 3. 2D 3-DOF INVERSE KINEMATICS SOLVER (Sagittal Plane X-Z)
 // ============================================================================
+// The solver itself is in ArmKinematics.h so the native tests run the same code.
+ArmJointLimits ServoArm::jointLimits() const
+{
+    ArmJointLimits limits;
+    limits.j1MinDeg = joints_[0].minAngle;
+    limits.j1MaxDeg = joints_[0].maxAngle;
+    limits.j2MinDeg = joints_[1].minAngle;
+    limits.j2MaxDeg = joints_[1].maxAngle;
+    limits.j3MinDeg = joints_[2].minAngle;
+    limits.j3MaxDeg = joints_[2].maxAngle;
+    return limits;
+}
+
 bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const
 {
-    const float l1 = config_.l1Cm;
-    const float l2 = config_.l2Cm;
-    const float l3 = config_.l3Cm;
-
-    // 1. Shift target height into J1 pivot frame (+X forward, +Z up)
-    const float zRel   = zTipGroundCm - config_.zBaseCm;
-    const float phiRad = phiDeg * kDegToRad;
-
-    // 2. Back-calculate Wrist (J3) position from Gripper tip & desired approach pitch phi
-    const float xw = xTipCm - l3 * cosf(phiRad);
-    const float zw = zRel - l3 * sinf(phiRad);
-
-    // 3. Solve 2-link triangle (L1, L2) to Wrist (xw, zw) via Law of Cosines
-    const float rSq = xw * xw + zw * zw;
-    const float r   = sqrtf(rSq);
-    if (r < 0.01f) return false;
-
-    const float denom = 2.0f * l1 * l2;
-    if (denom < 0.0001f) return false;
-
-    float cosS2 = (rSq - l1 * l1 - l2 * l2) / denom;
-    if (cosS2 < -1.0001f || cosS2 > 1.0001f)
-    {
-        return false; // Target is beyond reach (r > L1 + L2) or too close (r < |L1 - L2|)
-    }
-    cosS2 = constrain(cosS2, -1.0f, 1.0f);
-
-    // Elbow-UP configuration:
-    // Servo J2 directly equals the exterior bend angle s2 in [0..180 deg]
-    //   s2 =   0 deg -> L2 straight in line with L1 (max reach)
-    //   s2 =  90 deg -> L2 perpendicular to L1 pointing forward
-    //   s2 = 180 deg -> L2 folded back parallel to L1
-    const float s2Rad = acosf(cosS2);
-    const float s2Deg = s2Rad * kRadToDeg;
-
-    // Base link physical angle theta1 (CCW from +X forward):
-    //   theta1 = atan2(zw, xw) + atan2(L2 * sin(s2), L1 + L2 * cos(s2))
-    const float gammaRad  = atan2f(zw, xw);
-    const float psiRad    = atan2f(l2 * sinf(s2Rad), l1 + l2 * cosf(s2Rad));
-    const float theta1Rad = gammaRad + psiRad;
-    const float theta1Deg = theta1Rad * kRadToDeg;
-
-    // Map physical link angles to hardware servo angles:
-    //   J1: 90 deg = vertical (+90), 40 deg = tilted back (+140) => s1 = 180 - theta1
-    //   J2: s2 = exterior bend angle directly
-    //   J3: 90 deg = straight with L2, increasing J3 pitches gripper downward => s3 = theta12 + 90 - phi
-    const float theta12Deg = theta1Deg - s2Deg;
-    const float s1Deg      = 180.0f - theta1Deg;
-    const float s3Deg      = theta12Deg + 90.0f - phiDeg;
-
-    // Floor collision guard for elbow (J2) and wrist (J3) joints
-    const float zJ2Ground = config_.zBaseCm + l1 * sinf(theta1Rad);
-    const float zJ3Ground = config_.zBaseCm + zw;
-    if (zJ2Ground < config_.minJointClearanceCm || zJ3Ground < config_.minJointClearanceCm)
-    {
-        return false;
-    }
-
-    // Apply optional fine-tuning mechanical offsets
-    const float j1Cmd = s1Deg + config_.j1OffsetDeg;
-    const float j2Cmd = s2Deg + config_.j2OffsetDeg;
-    const float j3Cmd = s3Deg + config_.j3OffsetDeg;
-
-    // Verify all 3 servo angles lie within safe mechanical limits
-    if (j1Cmd < joints_[0].minAngle || j1Cmd > joints_[0].maxAngle) return false;
-    if (j2Cmd < joints_[1].minAngle || j2Cmd > joints_[1].maxAngle) return false;
-    if (j3Cmd < joints_[2].minAngle || j3Cmd > joints_[2].maxAngle) return false;
-
-    out.reachable  = true;
-    out.j1Deg      = j1Cmd;
-    out.j2Deg      = j2Cmd;
-    out.j3Deg      = j3Cmd;
-    out.usedPhiDeg = phiDeg;
-    out.targetXCm  = xTipCm;
-    out.targetZCm  = zTipGroundCm;
-    return true;
+    return ArmKinematics::solveForPitch(config_, jointLimits(), xTipCm, zTipGroundCm, phiDeg, out);
 }
 
 ArmIKSolution ServoArm::solveIK(float distanceFromSensorCm, float heightGroundCm) const
 {
-    ArmIKSolution sol;
-    const float   xTipCm = distanceFromSensorCm + config_.xOffsetCm;
-    const float   zTipCm = (heightGroundCm > 0.0f) ? heightGroundCm : config_.defaultPickHeightCm;
-
-    // Preferred gripper pitch: approachFromVertDeg away from vertical downward (-90 deg)
-    // Example: approachFromVertDeg = 30 => phi = -60 deg from +X horizontal
-    const float preferredPhi = -90.0f + config_.approachFromVertDeg;
-
-    // Try exact preferred approach angle first
-    if (solveIKForPitch(xTipCm, zTipCm, preferredPhi, sol))
-    {
-        return sol;
-    }
-
-    // Fallback: search symmetrically in 5-degree steps within +/- pitchSearchWindowDeg
-    const float maxWindow = fabsf(config_.pitchSearchWindowDeg);
-    for (float delta = 5.0f; delta <= maxWindow + 0.01f; delta += 5.0f)
-    {
-        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi + delta, sol))
-        {
-            return sol;
-        }
-        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi - delta, sol))
-        {
-            return sol;
-        }
-    }
-
-    sol.reachable = false;
-    sol.targetXCm = xTipCm;
-    sol.targetZCm = zTipCm;
-    return sol;
+    return ArmKinematics::solve(config_, jointLimits(), distanceFromSensorCm, heightGroundCm);
 }
 
 // ============================================================================

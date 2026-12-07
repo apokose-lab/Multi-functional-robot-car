@@ -81,6 +81,8 @@ Reference numbers, recomputed from today's ServoArm constants (L1 9.8, L2 7.0, L
 
 Reachable range at z = 2–4 cm: 5–21 cm from the sensor.
 
+Note (T-P2): the IK alone reaches from about −4 cm (behind the sensor face) to 21.2 cm at z = 2–4 cm; it has no chassis/bumper model, so the 5 cm lower limit is practical, not kinematic. The test checks "at least 5–21 cm".
+
 ### Rules for this phase
 
 - `[ASK]` tasks need physical measurements from the human; ask once, list all measurements together (see T-P0). Never guess them.
@@ -92,7 +94,7 @@ Reachable range at z = 2–4 cm: 5–21 cm from the sensor.
 
 - [x] T-P0 `[ASK]` Ask the human for: (1) lateral offset of the arm base (J1 axis) from the robot centreline, +right; (2) horizontal distance J1 axis → front US sensor face; (3) J1 axis height above floor; (4) pivot distances J1–J2 and J2–J3; (5) J3 pivot → gripper grasp centre; (6) typical paper-ball diameter; (7) gripper finger opening when open; (8) camera height above floor and its position on the chassis. Record them under "Answers". If not answered, keep today's values and mark T-P8 and T-P13 `SKIPPED: waiting for measurements`. (Answered: use the values already in the repo; see Answers → T-P0.)
 - [x] T-P1 Single source of truth for pick geometry. Add to the shared constants header: `ARM_L1_CM`, `ARM_L2_CM`, `ARM_L3_CM`, `ARM_BASE_HEIGHT_CM`, `ARM_X_OFFSET_FROM_US_CM`, `ARM_LATERAL_OFFSET_CM` (default 0), `US_OFFSET_FROM_CENTER_CM` (12.5), `PAPER_BALL_DIAMETER_CM`, `PICK_TARGET_CM`, `PICK_MIN_CM`, `PICK_MAX_CM`. Make ServoArm's `ArmGeometryConfig` defaults, the PC mission code, `arm_direct`, the Brain arm hook and `yolo_camera.py` (`--us-offset-cm`, `--grab-radius-cm` defaults) use them. Behaviour unchanged (target 18.5, limits as today).
-- [ ] T-P2 IK workspace table + tests. Host-compilable function that returns the reachable distance range for a given height using the same IK code as ServoArm (move the pure IK into a new file in `lib/ServoArm/` if needed; keep ServoArm's API). Native test: reproduce the reference table within 0.5°. Check `PICK_MIN_CM` / `PICK_MAX_CM` against it with a ≥1.5 cm margin inside the true reachable range.
+- [x] T-P2 IK workspace table + tests. Host-compilable function that returns the reachable distance range for a given height using the same IK code as ServoArm (move the pure IK into a new file in `lib/ServoArm/` if needed; keep ServoArm's API). Native test: reproduce the reference table within 0.5°. Check `PICK_MIN_CM` / `PICK_MAX_CM` against it with a ≥1.5 cm margin inside the true reachable range.
 - [ ] T-P3 `[BEHAVIOUR]` D2: `PICK_TARGET_CM` = 14.0, `PICK_MIN_CM` = 8.0, `PICK_MAX_CM` = 19.0. `armStandOffMm` derived from the target: `(PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) × 10` everywhere, including the default value (fixes K6: today 230 vs 310).
 - [ ] T-P4 `[BEHAVIOUR]` D3: out-of-range distances are rejected, not clamped, at every hop (PC mission, PC `arm_direct`, Brain; ServoArm already rejects). A rejected pick returns the mission to alignment (re-approach), not to "picked". Remove the 8–30 / 8–25 / 10–21 / 12–21 clamps.
 - [ ] T-P5 `[BEHAVIOUR]` K2: never send a pick without visual confirmation. On map-based arrival, if the live camera does not see the paper within the calibrated region, rotate in place ±25° in small steps looking for it (stop-and-look, T-P6). If still not seen, count a failed attempt and go back to searching. Delete the code path that picks from `targetForwardMm` / `targetLeftMm` computed from the map.

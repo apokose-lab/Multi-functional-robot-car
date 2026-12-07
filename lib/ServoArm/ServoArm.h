@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <RobotProtocol.h>
 #include <MotionPins.h>
-#include <RobotConstants.h>
+#include "ArmKinematics.h"
 
 /**
  * @file ServoArm.h
@@ -27,56 +27,7 @@
  *   (No PWM slice overlap with DC motors on GP8..GP15 / Slices 4..7)
  */
 
-/**
- * @brief Tunable physical geometry and Inverse Kinematics parameters for the robotic arm.
- *        All lengths are in centimeters (cm) and angles are in degrees.
- *        Edit default values here or modify at runtime via arm.config().
- */
-struct ArmGeometryConfig
-{
-    // Physical link lengths (pivot-to-pivot straight-line distances, in cm)
-    float l1Cm = RobotConstants::ARM_L1_CM; // J1 pivot to J2 pivot
-    float l2Cm = RobotConstants::ARM_L2_CM; // J2 pivot to J3 pivot
-    float l3Cm = RobotConstants::ARM_L3_CM; // J3 pivot to gripper grasping center
-
-    // Mounting offsets relative to ground and front ultrasonic sensor (in cm)
-    float zBaseCm   = RobotConstants::ARM_BASE_HEIGHT_CM;      // Height from floor up to J1 pivot axis
-    float xOffsetCm = RobotConstants::ARM_X_OFFSET_FROM_US_CM; // Horizontal offset from J1 pivot to front US face
-                            // Formula: x_from_J1 = sensorDistanceCm + xOffsetCm
-                            // (+value if front US is ahead of J1, -value if behind)
-
-    // Default grasping target parameters
-    float defaultPickHeightCm = RobotConstants::PICK_HEIGHT_CM; // Grasp height above floor when height <= 0
-    float approachFromVertDeg = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
-                                        // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
-    float pitchSearchWindowDeg = 25.0f; // Fallback +/- pitch search window if exact angle exceeds a joint limit
-    float hoverLiftJ1Deg       = 18.0f; // J1 upward lift (deg) above target before descending / after grasping
-    float minJointClearanceCm  = 1.5f;  // Minimum allowed height of J2/J3 joints above ground during IK
-
-    // Mechanical fine-tuning angle offsets (degrees added to IK-solved servo angles)
-    float j1OffsetDeg = 0.0f;
-    float j2OffsetDeg = 0.0f;
-    float j3OffsetDeg = 0.0f;
-
-    // Carry (rest-while-holding) pose after PICK completes (matches PARK so J1..J3 auto-release)
-    float carryJ1Deg = 40.0f;
-    float carryJ2Deg = 170.0f;
-    float carryJ3Deg = 0.0f;
-};
-
-/**
- * @brief Output of the 2D Inverse Kinematics solver.
- */
-struct ArmIKSolution
-{
-    bool  reachable  = false;
-    float j1Deg      = 90.0f;  // Solved servo angle for J1 (Base)
-    float j2Deg      = 90.0f;  // Solved servo angle for J2 (Elbow)
-    float j3Deg      = 90.0f;  // Solved servo angle for J3 (Wrist)
-    float usedPhiDeg = -60.0f; // Actual gripper pitch angle (CCW from +X horizontal)
-    float targetXCm  = 0.0f;   // Resolved horizontal distance from J1 pivot (cm)
-    float targetZCm  = 0.0f;   // Resolved height above floor (cm)
-};
+// ArmGeometryConfig, ArmJointLimits and ArmIKSolution live in ArmKinematics.h (host-compilable).
 
 class ServoArm
 {
@@ -262,6 +213,7 @@ private:
     void     enqueueMove(uint8_t idx, float target, bool allowCoalesce = true);
     void     resetMotionQueue();
     bool     solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const;
+    ArmJointLimits jointLimits() const;
     ArmState inferStationaryState() const;
 
     ArmGeometryConfig config_{};
