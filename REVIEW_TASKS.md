@@ -52,7 +52,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 
 ## Phase 4 — Presentation
 
-- [ ] T4.1 Add `.clang-format` (4-space indent, Allman braces, 120 columns — matches the Brain code) and `.editorconfig`; format all C/C++ under `src/`, `lib/`, `pc-controller/` in ONE separate commit with no other changes.
+- [x] T4.1 Add `.clang-format` (4-space indent, Allman braces, 120 columns — matches the Brain code) and `.editorconfig`; format all C/C++ under `src/`, `lib/`, `pc-controller/` in ONE separate commit with no other changes.
 - [ ] T4.2 Rewrite marketing-style comments ("rock-solid", "NEVER", exclamation marks) into plain technical comments. Comments only.
 - [ ] T4.3 Replace bare integer codes with `enum class`: `armStatus` (0–3), `armAction` (1–7), and turn `startArmHook`'s `if/else` chain into a `switch`.
 - [ ] T4.4 README: fix every mismatch — `best.pt` statement, credentials statement, "SLAM Completed" vs "Future Improvements", Windows PC vs MacBook, three (not two) microcontrollers, folder tree (`Flowcharts/`, `pc-controller/`, `DRIVETRAIN_GUIDE.md`), PC build steps, embed `Flowcharts/system_architecture.drawio.svg`. `[ASK]` contributor names and licence.
