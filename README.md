@@ -212,7 +212,8 @@ Constants (all in `lib/RobotConstants/RobotConstants.h` unless noted; the Python
 | `ARM_J1/J2/J3_OFFSET_DEG` | 0 | servo zero errors (fitted by `armcal`) |
 | `ARM_LATERAL_OFFSET_CM` | 0 | J1 axis from the centreline, +right (alignment y target) |
 | `US_OFFSET_FROM_CENTER_CM` | 12.5 | robot centre → US face |
-| `PICK_HEIGHT_CM` | 3 | grasp height above the floor |
+| `PAPER_BALL_DIAMETER_CM` | 6 | typical paper ball |
+| `PICK_HEIGHT_CM` | 3 | grasp height above the floor: `PAPER_BALL_DIAMETER_CM / 2` |
 | `PICK_TARGET_CM` / `PICK_MIN_CM` / `PICK_MAX_CM` | 14 / 8 / 19 | alignment target and accepted pick range, from the US face |
 | `PICK_STAND_OFF_MM` | 265 | `(PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) × 10`, robot centre → paper |
 | `VISION_GRAB_RADIUS_CM` | 25 | Python overlay radius |

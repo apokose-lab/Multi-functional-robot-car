@@ -50,10 +50,12 @@ constexpr float ARM_LATERAL_OFFSET_CM = 0.0f;
 // Robot centre -> front US sensor (same value as CENTER_TO_FRONT_US_CM).
 constexpr float US_OFFSET_FROM_CENTER_CM = CENTER_TO_FRONT_US_CM;
 
-// Paper-ball diameter: not measured yet, so there is no constant for it.
+// Typical crumpled paper-ball diameter (given by the human).
+constexpr float PAPER_BALL_DIAMETER_CM = 6.0f;
 
-// Grasp height above the floor used when a pick command carries no height.
-constexpr float PICK_HEIGHT_CM = 3.0f;
+// Grasp height above the floor used when a pick command carries no height: the
+// ball's centre, so the fingers close across its widest part.
+constexpr float PICK_HEIGHT_CM = PAPER_BALL_DIAMETER_CM / 2.0f;
 
 // Pick distance from the front US sensor: the alignment target and the range a
 // pick command may use. At 14 cm the preferred -60 deg gripper pitch solves directly

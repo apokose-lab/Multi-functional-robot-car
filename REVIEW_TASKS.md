@@ -232,7 +232,7 @@ Values taken from the repo accordingly:
 | 3 | J1 axis height above floor | 7.2 cm | `ArmGeometryConfig::zBaseCm` |
 | 4 | J1–J2 / J2–J3 | 9.8 / 7.0 cm | `ArmGeometryConfig::l1Cm` / `l2Cm` |
 | 5 | J3 pivot → grasp centre | 12.0 cm | `ArmGeometryConfig::l3Cm` |
-| 6 | Paper-ball diameter | not in the repo; no constant added. Grasp height stays 3.0 cm (`defaultPickHeightCm`) | — |
+| 6 | Paper-ball diameter | 6.0 cm (given later by the human): `PAPER_BALL_DIAMETER_CM`; `PICK_HEIGHT_CM` = diameter / 2 = 3.0 cm, unchanged | — |
 | 7 | Gripper opening | not in the repo (only servo angles, open 90° / close 30°) | `ServoArm::GRIP_OPEN` / `GRIP_CLOSE` |
 | 8 | Camera height and position | not needed: `python_vision/camera_calibration.json` maps pixels directly to cm from the front US sensor (11 points, mean 0.66 cm, leave-one-out 1.0 cm); sensor is 12.5 cm ahead of the centre | `RobotConstants::CENTER_TO_FRONT_US_MM` |
 

@@ -174,6 +174,14 @@ static void test_calibration_fit_needs_three_samples()
     TEST_ASSERT_FALSE(ArmKinematics::fitCalibration(kConfig, samples, 2).ok);
 }
 
+// The default grasp height is the ball centre; with a 6 cm ball that is today's 3 cm.
+static void test_pick_height_is_half_the_ball_diameter()
+{
+    TEST_ASSERT_EQUAL_FLOAT(RobotConstants::PAPER_BALL_DIAMETER_CM / 2.0f, RobotConstants::PICK_HEIGHT_CM);
+    TEST_ASSERT_EQUAL_FLOAT(3.0f, RobotConstants::PICK_HEIGHT_CM);
+    TEST_ASSERT_EQUAL_FLOAT(3.0f, ArmGeometryConfig{}.defaultPickHeightCm);
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -187,5 +195,6 @@ int main()
     RUN_TEST(test_forward_kinematics_inverts_the_solver);
     RUN_TEST(test_calibration_fit_recovers_known_offsets);
     RUN_TEST(test_calibration_fit_needs_three_samples);
+    RUN_TEST(test_pick_height_is_half_the_ball_diameter);
     return UNITY_END();
 }
