@@ -25,7 +25,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T2.1 Delete `lib/Ultrasonic/` (not included anywhere; replaced by `AsyncUltrasonic`). Delete `lib/README` (PlatformIO template text).
 - [x] T2.2 `[BEHAVIOUR]` `MecanumKinematics` is included by `WheelControl.h` but never used; `WheelControl.h` re-implements the same kinematics (and `MAX_RPM` differs: 120 vs 110; keep 110, the value currently used). Reduce `lib/MecanumKinematics` to the pure kinematics + normalisation function, make `SmartWheelController` call it, and remove the unused maneuver API. Update `DRIVETRAIN_GUIDE.md` to describe what the code actually does.
 - [x] T2.3 Remove `.DS_Store` from git (`git rm --cached`) and add it to the root `.gitignore`. Clean the root `.gitignore` (stale `ESP32_Brain/.pio/`, `Arduino_Motor/.pio/`, unused `include/secrets.h`, duplicate `compile_commands.json`).
-- [ ] T2.4 `[BEHAVIOUR]` Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
+- [x] T2.4 `[BEHAVIOUR]` Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
 - [ ] T2.5 Rename `lib/LIDAR-C1/LIdarSectors.cpp` to `LidarSectors.cpp` (`git mv`).
 - [ ] T2.6 `[ASK]` STL files: ask the human whether `ULTRASONIC SENSOR MOUNT (1).stl` and `US Mount.stl` are both needed, then rename to kebab-case names without spaces and update `hardware/CAD/STL/README.md`.
 - [ ] T2.7 Strip outputs from `python_vision/training/*.ipynb` (do not change cells).

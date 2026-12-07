@@ -541,13 +541,15 @@ int main(int argc, char** argv)
               << "  Press Ctrl+C to exit.\n"
               << "============================================================\n";
 
-#ifdef _WIN32
     if (openBrowser)
     {
+#ifdef _WIN32
         const std::string launchCmd = "start \"\" \"" + url + "\"";
         std::system(launchCmd.c_str());
-    }
+#else
+        std::cout << "Open " << url << " in a browser (automatic opening is Windows-only).\n";
 #endif
+    }
 
     // =========================================================================
     // 40 HZ REAL-TIME SLAM + COVERAGE + HOLONOMIC CONTROL LOOP

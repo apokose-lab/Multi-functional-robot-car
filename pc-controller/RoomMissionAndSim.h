@@ -202,11 +202,9 @@ private:
 
     std::optional<Pose2D> currentSearchTarget_;
     double searchTargetPickedAtSec_ = 0.0;
-    int sweepDirection_ = 1;
 
     Vec2 clickGoal_{};
     DriveCmd manualCmd_{};
-    double manualCmdAtSec_ = -100.0;
 
     ArmTaskInfo activeArmTask_{};
     uint32_t nextArmTaskId_ = 1;

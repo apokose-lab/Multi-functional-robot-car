@@ -118,7 +118,8 @@ private:
     void rxLoop();
     bool transmitPacket(UdpCmdPacket& pkt);
 
-    uintptr_t sock_ = static_cast<uintptr_t>(~0ULL);
+    // Fields marked [[maybe_unused]] are used only by the _WIN32 socket code.
+    [[maybe_unused]] uintptr_t sock_ = static_cast<uintptr_t>(~0ULL);
     std::atomic<bool> running_{false};
     std::thread rxThread_;
 
@@ -127,15 +128,15 @@ private:
     std::string discoveredIp_;
     EspLiveStatus status_{};
 
-    uint32_t nextSeq_ = 1;
-    uint32_t lastSentSeq_ = 0;
-    int64_t lastSentUs_ = 0;
+    [[maybe_unused]] uint32_t nextSeq_ = 1;
+    [[maybe_unused]] uint32_t lastSentSeq_ = 0;
+    [[maybe_unused]] int64_t lastSentUs_ = 0;
     int64_t lastRxUs_ = 0;
 
     // Multi-chunk scan reassembly
-    uint32_t assemblingScanId_ = 0;
-    uint8_t assemblingExpectedChunks_ = 0;
-    uint8_t assemblingReceivedMask_ = 0;
+    [[maybe_unused]] uint32_t assemblingScanId_ = 0;
+    [[maybe_unused]] uint8_t assemblingExpectedChunks_ = 0;
+    [[maybe_unused]] uint8_t assemblingReceivedMask_ = 0;
     std::vector<RawLidarSample> assemblingPoints_;
     std::vector<RawLidarSample> readyScan_;
     bool hasReadyScan_ = false;
@@ -164,7 +165,7 @@ private:
     void acceptLoop();
     void handleClient(uintptr_t clientSock);
 
-    uintptr_t listenSock_ = static_cast<uintptr_t>(~0ULL);
+    [[maybe_unused]] uintptr_t listenSock_ = static_cast<uintptr_t>(~0ULL); // used only by the _WIN32 code
     std::atomic<bool> running_{false};
     std::atomic<int> activeWorkers_{0};
     std::thread acceptThread_;

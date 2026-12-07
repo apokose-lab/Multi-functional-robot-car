@@ -26,6 +26,8 @@ int64_t steadyNowUs()
     return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+#ifdef _WIN32
+// Only the Windows socket code sends and receives packets.
 uint8_t xorChecksum(const uint8_t* bytes, size_t len)
 {
     uint8_t x = 0;
@@ -37,16 +39,15 @@ struct WinsockInit
 {
     WinsockInit()
     {
-#ifdef _WIN32
         WSADATA wsa{};
         WSAStartup(MAKEWORD(2, 2), &wsa);
-#endif
     }
 };
 void ensureWinsock()
 {
     static WinsockInit s_init;
 }
+#endif
 } // namespace
 
 // =============================================================================
