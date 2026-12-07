@@ -46,6 +46,65 @@ The ESP32-S3 Brain communicates with the Motion 2350 Pro through UART. The Windo
 | Robotic arm | 4-DOF servo-based arm |
 | Voltage regulator | LM2596 |
 
+## Wiring
+
+Pin assignments as wired on the robot (confirmed 2026-12-07). In code: Brain pins at the top of `src/ESP32_Brain/main.cpp`, Motion 2350 pins in `lib/MotorPID/MotionPins.h`.
+
+### ESP32-S3 Brain
+
+| Function | ESP32-S3 GPIO | Connected to |
+|---|---|---|
+| UART1 TX (115200 baud) | 43 | Motion 2350 GP17 (RX) |
+| UART1 RX (115200 baud) | 44 | Motion 2350 GP16 (TX) |
+| LiDAR UART RX (460800 baud) | 16 | RPLIDAR C1 TX |
+| LiDAR UART TX (460800 baud) | 15 | RPLIDAR C1 RX |
+| Ultrasonic front TRIG / ECHO | 9 / 6 | HC-SR04 front |
+| Ultrasonic left TRIG / ECHO | 4 / 5 | HC-SR04 left |
+| Ultrasonic right TRIG / ECHO | 8 / 10 | HC-SR04 right |
+| Buzzer | 11 | Piezo buzzer |
+| USB-CDC D- / D+ | 19 / 20 | USB serial console |
+
+The Brain and the Motion 2350 Pro share a common GND.
+
+### Cytron Motion 2350 Pro
+
+| Function | GP pins | Notes |
+|---|---|---|
+| M1 front-left motor {forward, reverse} | 14, 15 | |
+| M2 front-right motor {forward, reverse} | 13, 12 | |
+| M3 rear-left motor {forward, reverse} | 10, 11 | |
+| M4 rear-right motor {forward, reverse} | 8, 9 | |
+| M1 encoder {A, B} | 28, 29 | GP29 shared with the VIN divider (see Known Issues) |
+| M2 encoder {A, B} | 6, 7 | |
+| M3 encoder {A, B} | 18, 19 | |
+| M4 encoder {A, B} | 26, 27 | Count sign inverted in firmware |
+| Servo J1_S1, base left | 0 | SER0049 |
+| Servo J1_S2, base right | 1 | SER0049, mounted mirrored (180 - angle) |
+| Servo J2, elbow | 2 | SER0049 |
+| Servo J3, wrist | 3 | MG90S |
+| Servo J4, gripper | 4 | MG90S |
+| UART1 TX / RX to Brain | 16 / 17 | |
+| Buzzer | 22 | On-board piezo |
+
+### Power
+
+To be filled in.
+
+| Item | Value |
+|---|---|
+| Battery (type, cells, capacity) | |
+| Main fuse / switch | |
+| LM2596 input / output voltage | |
+| Loads on the LM2596 output | |
+| Motion 2350 Pro supply (VIN) | |
+| Servo supply | |
+| ESP32-S3 Brain supply | |
+| ESP32-S3 AI Camera supply | |
+| RPLIDAR C1 supply | |
+| Ground connections | |
+
+Power distribution diagram: to be added.
+
 ## Sensor Processing and Obstacle Avoidance
 
 The robot combines ultrasonic measurements and LiDAR data to evaluate its surroundings.
