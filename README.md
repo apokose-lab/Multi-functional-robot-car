@@ -115,7 +115,7 @@ The intended workflow is to detect an object, estimate its position, align the r
 | Brain ↔ Windows PC | Wi-Fi, UDP port 8888 | Commands, telemetry and LiDAR data |
 | AI Camera ↔ Windows PC | Wi-Fi, HTTP | Live camera streaming |
 
-Wi-Fi credentials should be configured locally and must not be committed to the repository.
+Wi-Fi credentials are configured locally in `lib/RobotSecrets/RobotSecrets.h`, which is ignored by git (see [Installation and Build](#installation-and-build)).
 
 ## Software and Tools
 
@@ -155,6 +155,14 @@ Clone the repository:
 git clone https://github.com/apokose-lab/Multi-functional-robot-car.git
 cd Multi-functional-robot-car
 ```
+
+Create the local Wi-Fi credentials file (used by the Brain and Camera firmware) and fill in your values:
+
+```bash
+cp lib/RobotSecrets/RobotSecrets.example.h lib/RobotSecrets/RobotSecrets.h
+```
+
+`RobotSecrets.h` is listed in `.gitignore`. Without it the Brain and Camera builds stop with an `#error` that names the missing file.
 
 Build the embedded firmware:
 

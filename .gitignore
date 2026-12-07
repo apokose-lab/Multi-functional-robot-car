@@ -12,6 +12,7 @@ cmake-build-*/
 compile_commands.json
 compile_commands.json
 include/secrets.h
+lib/RobotSecrets/RobotSecrets.h
 python_vision/.venv*/
 python_vision/datasets/
 python_vision/runs/

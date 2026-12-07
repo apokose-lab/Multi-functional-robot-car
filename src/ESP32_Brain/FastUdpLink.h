@@ -4,6 +4,11 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include "LidarC1Protocol.h"
+#if __has_include(<RobotSecrets.h>)
+#include <RobotSecrets.h>
+#else
+#error "Missing lib/RobotSecrets/RobotSecrets.h: copy lib/RobotSecrets/RobotSecrets.example.h to RobotSecrets.h and fill in the Wi-Fi credentials"
+#endif
 
 #include <cmath>
 #include <cstdint>
@@ -103,10 +108,11 @@ public:
     static constexpr size_t MAX_SCAN_POINTS = 900;
     static constexpr size_t MAX_CHUNK_POINTS = 220;
 
-    static constexpr const char* STA_SSID = "Robot-SLAM";
-    static constexpr const char* STA_PASS = "RobotSlam27";
-    static constexpr const char* AP_SSID  = "RobotCar-V2";
-    static constexpr const char* AP_PASS  = "RobotSlam27";
+    // Credentials come from the untracked RobotSecrets.h (see RobotSecrets.example.h).
+    static constexpr const char* STA_SSID = RobotSecrets::WIFI_STA_SSID;
+    static constexpr const char* STA_PASS = RobotSecrets::WIFI_STA_PASS;
+    static constexpr const char* AP_SSID  = RobotSecrets::WIFI_AP_SSID;
+    static constexpr const char* AP_PASS  = RobotSecrets::WIFI_AP_PASS;
 
     void begin()
     {
@@ -128,7 +134,7 @@ public:
             everConnectedSta_ = true;
             return;
         }
-        // Only start SoftAP if Robot-SLAM hotspot was never found within 30s of boot
+        // Only start SoftAP if the station network was never found within 30s of boot
         if (!everConnectedSta_ && !apFallbackStarted_ && (now - bootMs_ >= 30000))
         {
             WiFi.mode(WIFI_AP_STA);

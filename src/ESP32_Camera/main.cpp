@@ -3,9 +3,15 @@
 #include <WiFi.h>
 #include "CameraManager.h"
 #include "CameraStreamServer.h"
+#if __has_include(<RobotSecrets.h>)
+#include <RobotSecrets.h>
+#else
+#error "Missing lib/RobotSecrets/RobotSecrets.h: copy lib/RobotSecrets/RobotSecrets.example.h to RobotSecrets.h and fill in the Wi-Fi credentials"
+#endif
 
-const char* ssid = "Robot-SLAM";
-const char* password = "RobotSlam27";
+// Credentials come from the untracked RobotSecrets.h (see RobotSecrets.example.h).
+const char* ssid = RobotSecrets::WIFI_STA_SSID;
+const char* password = RobotSecrets::WIFI_STA_PASS;
 
 CameraManager camera;
 CameraStreamServer streamServer;
