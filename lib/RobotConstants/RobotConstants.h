@@ -26,13 +26,13 @@ constexpr float ARM_REACH_MAX_CM = 21.0f;
 constexpr float WHEEL_MAX_RPM = 110.0f;
 
 // Directional safety (lib/Safety/ObstacleAvoidance.h). Clearances are measured from the chassis edge.
-constexpr float SAFETY_FRONT_STOP_MM           = 220.0f;
-constexpr float SAFETY_BACK_STOP_MM            = 180.0f;
-constexpr float SAFETY_SIDE_STOP_MM            = 190.0f;
-constexpr float SAFETY_FRONT_STOP_CLOSE_MM     = 105.0f; // close-approach mode (paper pick-up)
-constexpr float SAFETY_SIDE_STOP_CLOSE_MM      = 115.0f; // close-approach mode
-constexpr float SAFETY_SPIN_STOP_MM            = 20.0f;
-constexpr float SAFETY_FRONT_SLOWDOWN_START_MM = 580.0f; // linear slowdown from here down to the stop distance
+constexpr float SAFETY_FRONT_STOP_MM               = 220.0f;
+constexpr float SAFETY_BACK_STOP_MM                = 180.0f;
+constexpr float SAFETY_SIDE_STOP_MM                = 190.0f;
+constexpr float SAFETY_FRONT_STOP_CLOSE_MM         = 105.0f; // close-approach mode (paper pick-up)
+constexpr float SAFETY_SIDE_STOP_CLOSE_MM          = 115.0f; // close-approach mode
+constexpr float SAFETY_SPIN_STOP_MM                = 20.0f;
+constexpr float SAFETY_FRONT_SLOWDOWN_START_MM     = 580.0f; // linear slowdown from here down to the stop distance
 constexpr float SAFETY_REAR_SIDE_SLOWDOWN_START_MM = 420.0f;
-constexpr float SAFETY_SIDE_GRAZE_MM           = 180.0f; // limit forward speed when a side obstacle is this close
+constexpr float SAFETY_SIDE_GRAZE_MM               = 180.0f; // limit forward speed when a side obstacle is this close
 } // namespace RobotConstants

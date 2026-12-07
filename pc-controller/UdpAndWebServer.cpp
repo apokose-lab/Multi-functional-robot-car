@@ -71,9 +71,9 @@ bool EspUdpClient::start()
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
 
     sockaddr_in local{};
-    local.sin_family = AF_INET;
+    local.sin_family      = AF_INET;
     local.sin_addr.s_addr = htonl(INADDR_ANY);
-    local.sin_port = htons(0);
+    local.sin_port        = htons(0);
     if (bind(s, reinterpret_cast<sockaddr*>(&local), sizeof(local)) == SOCKET_ERROR)
     {
         closesocket(s);
@@ -116,30 +116,29 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
     std::string targetIp;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        pkt.seq = nextSeq_++;
+        pkt.seq      = nextSeq_++;
         lastSentSeq_ = pkt.seq;
-        lastSentUs_ = steadyNowUs();
-        targetIp = !configuredIp_.empty() ? configuredIp_ :
-                   (!discoveredIp_.empty() ? discoveredIp_ : "255.255.255.255");
+        lastSentUs_  = steadyNowUs();
+        targetIp =
+            !configuredIp_.empty() ? configuredIp_ : (!discoveredIp_.empty() ? discoveredIp_ : "255.255.255.255");
     }
 
     pkt.checksum = computeXorBytes(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt) - 1);
 
     sockaddr_in dest{};
     dest.sin_family = AF_INET;
-    dest.sin_port = htons(8888);
+    dest.sin_port   = htons(8888);
     if (inet_pton(AF_INET, targetIp.c_str(), &dest.sin_addr) != 1)
     {
         dest.sin_addr.s_addr = INADDR_BROADCAST;
     }
 
-    const int sent = sendto(static_cast<SOCKET>(sock_),
-                            reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+    const int sent = sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
                             reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
 
     // Probe all local subnet broadcasts (including Windows Mobile Hotspot 192.168.137.255!)
     // and 192.168.4.1 (SoftAP default) whenever not yet connected — even if a manual IP had a typo!
-    bool isConn = false;
+    bool     isConn = false;
     uint32_t curSeq = 0;
     {
         std::lock_guard<std::mutex> lk(mtx_);
@@ -148,21 +147,21 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
     }
     if (!isConn && (curSeq % 6 == 1))
     {
-        SOCKET s = static_cast<SOCKET>(sock_);
-        auto sendProbeTo = [&](uint32_t addrNetOrder) {
+        SOCKET s           = static_cast<SOCKET>(sock_);
+        auto   sendProbeTo = [&](uint32_t addrNetOrder)
+        {
             sockaddr_in pDest{};
-            pDest.sin_family = AF_INET;
-            pDest.sin_port = htons(8888);
+            pDest.sin_family      = AF_INET;
+            pDest.sin_port        = htons(8888);
             pDest.sin_addr.s_addr = addrNetOrder;
-            sendto(s, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-                   reinterpret_cast<const sockaddr*>(&pDest), sizeof(pDest));
+            sendto(s, reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0, reinterpret_cast<const sockaddr*>(&pDest),
+                   sizeof(pDest));
         };
 
         // 1. Enumerate every active IPv4 adapter (Wi-Fi, Windows Mobile Hotspot, Ethernet)
         INTERFACE_INFO ifList[32]{};
-        DWORD bytesRet = 0;
-        if (WSAIoctl(s, SIO_GET_INTERFACE_LIST, nullptr, 0,
-                     ifList, sizeof(ifList), &bytesRet, nullptr, nullptr) == 0)
+        DWORD          bytesRet = 0;
+        if (WSAIoctl(s, SIO_GET_INTERFACE_LIST, nullptr, 0, ifList, sizeof(ifList), &bytesRet, nullptr, nullptr) == 0)
         {
             const size_t count = bytesRet / sizeof(INTERFACE_INFO);
             for (size_t i = 0; i < count; ++i)
@@ -196,12 +195,12 @@ bool EspUdpClient::transmitPacket(UdpCmdPacket& pkt)
 void EspUdpClient::sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDeg)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType = NET_CMD_DRIVE;
-    pkt.vx = static_cast<int16_t>(std::clamp(cmd.vx, -255, 255));
-    pkt.vy = static_cast<int16_t>(std::clamp(cmd.vy, -255, 255));
-    pkt.omega = static_cast<int16_t>(std::clamp(cmd.omega, -255, 255));
-    pkt.pidMode = pidMode;
-    pkt.flags = cmd.closeApproach ? NET_FLAG_CLOSE_APPROACH : 0;
+    pkt.cmdType          = NET_CMD_DRIVE;
+    pkt.vx               = static_cast<int16_t>(std::clamp(cmd.vx, -255, 255));
+    pkt.vy               = static_cast<int16_t>(std::clamp(cmd.vy, -255, 255));
+    pkt.omega            = static_cast<int16_t>(std::clamp(cmd.omega, -255, 255));
+    pkt.pidMode          = pidMode;
+    pkt.flags            = cmd.closeApproach ? NET_FLAG_CLOSE_APPROACH : 0;
     pkt.lidarOffsetDeg10 = static_cast<int16_t>(std::lround(lidarOffsetDeg * 10.0));
     transmitPacket(pkt);
 }
@@ -209,8 +208,8 @@ void EspUdpClient::sendDrive(DriveCmd cmd, uint8_t pidMode, double lidarOffsetDe
 void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags, uint8_t armAction)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType = cmdType;
-    pkt.flags = flags;
+    pkt.cmdType   = cmdType;
+    pkt.flags     = flags;
     pkt.armAction = armAction;
     transmitPacket(pkt);
 }
@@ -218,27 +217,26 @@ void EspUdpClient::sendOneShotCommand(uint8_t cmdType, uint8_t flags, uint8_t ar
 void EspUdpClient::sendArmCommand(uint8_t armAction, int16_t distMm, int16_t heightMm)
 {
     UdpCmdPacket pkt{};
-    pkt.cmdType = NET_CMD_ARM;
-    pkt.armAction = armAction;
+    pkt.cmdType       = NET_CMD_ARM;
+    pkt.armAction     = armAction;
     pkt.armDistanceMm = distMm;
-    pkt.armHeightMm = heightMm;
+    pkt.armHeightMm   = heightMm;
     transmitPacket(pkt);
 }
 
 void EspUdpClient::rxLoop()
 {
 #ifdef _WIN32
-    uint8_t buf[2048];
-    uint32_t previousUptime = 0;
-    int64_t previousTelemetryUs = 0;
+    uint8_t     buf[2048];
+    uint32_t    previousUptime      = 0;
+    int64_t     previousTelemetryUs = 0;
     std::string telemetryPeer;
     while (running_.load())
     {
         sockaddr_in sender{};
-        int senderLen = sizeof(sender);
-        const int n = recvfrom(static_cast<SOCKET>(sock_),
-                               reinterpret_cast<char*>(buf), sizeof(buf), 0,
-                               reinterpret_cast<sockaddr*>(&sender), &senderLen);
+        int         senderLen = sizeof(sender);
+        const int   n         = recvfrom(static_cast<SOCKET>(sock_), reinterpret_cast<char*>(buf), sizeof(buf), 0,
+                                         reinterpret_cast<sockaddr*>(&sender), &senderLen);
         if (n <= 0)
         {
             std::lock_guard<std::mutex> lk(mtx_);
@@ -256,46 +254,45 @@ void EspUdpClient::rxLoop()
         // 1. Telemetry packet ('R', 'T')
         if (n == static_cast<int>(sizeof(UdpTelemetryPacket)) && buf[0] == 'R' && buf[1] == 'T')
         {
-            const uint8_t expected = computeXorBytes(buf, sizeof(UdpTelemetryPacket) - 1);
+            const uint8_t      expected = computeXorBytes(buf, sizeof(UdpTelemetryPacket) - 1);
             UdpTelemetryPacket tel{};
             std::memcpy(&tel, buf, sizeof(tel));
             if (tel.checksum == expected && (tel.version == 2 || tel.version == 3))
             {
                 std::lock_guard<std::mutex> lk(mtx_);
-                const bool wasDisconnected = (nowUs - lastRxUs_ > 1500000);
+                const bool                  wasDisconnected = (nowUs - lastRxUs_ > 1500000);
                 const bool newSession = nowUs - previousTelemetryUs > 1500000 || telemetryPeer != ipStr;
-                if (!newSession && static_cast<int32_t>(tel.uptimeMs - previousUptime) <= 0)
-                    continue;
-                previousUptime = tel.uptimeMs;
+                if (!newSession && static_cast<int32_t>(tel.uptimeMs - previousUptime) <= 0) continue;
+                previousUptime      = tel.uptimeMs;
                 previousTelemetryUs = nowUs;
-                telemetryPeer = ipStr;
-                lastRxUs_ = nowUs;
-                discoveredIp_ = ipStr;
+                telemetryPeer       = ipStr;
+                lastRxUs_           = nowUs;
+                discoveredIp_       = ipStr;
                 if (wasDisconnected && !configuredIp_.empty() && configuredIp_ != ipStr)
                 {
                     configuredIp_ = ipStr; // Auto-heal manual IP typo when real ESP32 responds!
                 }
                 status_.connected = true;
-                status_.peerIp = ipStr;
+                status_.peerIp    = ipStr;
                 if (tel.seqAck == lastSentSeq_ && lastSentUs_ > 0)
                 {
                     const double sampleRtt = (nowUs - lastSentUs_) * 0.001;
                     status_.rttMs = (status_.rttMs <= 0.1) ? sampleRtt : (0.75 * status_.rttMs + 0.25 * sampleRtt);
                 }
-                status_.lidarHz = tel.lidarHz10 * 0.1;
+                status_.lidarHz     = tel.lidarHz10 * 0.1;
                 status_.safetyFlags = tel.safetyFlags;
-                status_.armStatus = tel.armStatus;
-                status_.rssi = tel.wifiRssi;
+                status_.armStatus   = tel.armStatus;
+                status_.rssi        = tel.wifiRssi;
                 for (int i = 0; i < 4; ++i)
                 {
-                    status_.rpm[i] = tel.wheelRpm[i];
-                    status_.pwm[i] = tel.wheelPwm[i];
+                    status_.rpm[i]  = tel.wheelRpm[i];
+                    status_.pwm[i]  = tel.wheelPwm[i];
                     status_.sign[i] = tel.encSign[i];
                 }
                 for (int i = 0; i < 3; ++i)
                 {
                     if (tel.usMm[i] == UINT16_MAX) continue;
-                    status_.usMm[i] = tel.usMm[i];
+                    status_.usMm[i]         = tel.usMm[i];
                     status_.usReceivedAt[i] = nowUs;
                 }
                 for (int i = 0; i < 5; ++i) status_.sectorMm[i] = tel.lidarSectorMm[i];
@@ -306,38 +303,38 @@ void EspUdpClient::rxLoop()
         {
             UdpScanChunkHeader hdr{};
             std::memcpy(&hdr, buf, sizeof(hdr));
-            const size_t expectedBytes = sizeof(UdpScanChunkHeader) +
-                                         static_cast<size_t>(hdr.pointCount) * sizeof(UdpScanSample);
+            const size_t expectedBytes =
+                sizeof(UdpScanChunkHeader) + static_cast<size_t>(hdr.pointCount) * sizeof(UdpScanSample);
             if (static_cast<size_t>(n) == expectedBytes && hdr.chunkCount >= 1 && hdr.chunkCount <= 8 &&
                 hdr.chunkIndex < hdr.chunkCount)
             {
-                uint8_t savedCrc = hdr.checksum;
+                uint8_t savedCrc                                     = hdr.checksum;
                 reinterpret_cast<UdpScanChunkHeader*>(buf)->checksum = 0;
-                const uint8_t computed = computeXorBytes(buf, expectedBytes);
+                const uint8_t computed                               = computeXorBytes(buf, expectedBytes);
                 if (savedCrc == computed)
                 {
                     const auto* pts = reinterpret_cast<const UdpScanSample*>(buf + sizeof(UdpScanChunkHeader));
                     std::lock_guard<std::mutex> lk(mtx_);
-                    const bool wasDisconnected = (nowUs - lastRxUs_ > 1500000);
-                    lastRxUs_ = nowUs;
+                    const bool                  wasDisconnected = (nowUs - lastRxUs_ > 1500000);
+                    lastRxUs_                                   = nowUs;
                     if (wasDisconnected && !configuredIp_.empty() && configuredIp_ != ipStr)
                     {
                         configuredIp_ = ipStr;
                     }
                     status_.connected = true;
-                    status_.peerIp = ipStr;
-                    discoveredIp_ = ipStr;
+                    status_.peerIp    = ipStr;
+                    discoveredIp_     = ipStr;
 
                     if (hdr.scanId != assemblingScanId_)
                     {
                         if (!hasReadyScan_ && assemblingPoints_.size() >= 160)
                         {
-                            readyScan_ = std::move(assemblingPoints_);
+                            readyScan_    = std::move(assemblingPoints_);
                             hasReadyScan_ = true;
                         }
-                        assemblingScanId_ = hdr.scanId;
+                        assemblingScanId_         = hdr.scanId;
                         assemblingExpectedChunks_ = hdr.chunkCount;
-                        assemblingReceivedMask_ = 0;
+                        assemblingReceivedMask_   = 0;
                         assemblingPoints_.clear();
                         assemblingPoints_.reserve(512);
                     }
@@ -348,15 +345,13 @@ void EspUdpClient::rxLoop()
                         assemblingReceivedMask_ |= bit;
                         for (uint16_t i = 0; i < hdr.pointCount; ++i)
                         {
-                            assemblingPoints_.push_back({
-                                static_cast<double>(pts[i].angleQ6) / 64.0,
-                                static_cast<double>(pts[i].distanceQ2) / 4.0
-                            });
+                            assemblingPoints_.push_back({static_cast<double>(pts[i].angleQ6) / 64.0,
+                                                         static_cast<double>(pts[i].distanceQ2) / 4.0});
                         }
                         const uint8_t fullMask = static_cast<uint8_t>((1u << assemblingExpectedChunks_) - 1u);
                         if (assemblingReceivedMask_ == fullMask)
                         {
-                            readyScan_ = std::move(assemblingPoints_);
+                            readyScan_    = std::move(assemblingPoints_);
                             hasReadyScan_ = true;
                         }
                     }
@@ -371,7 +366,7 @@ bool EspUdpClient::popCompletedScan(std::vector<RawLidarSample>& outScan)
 {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!hasReadyScan_) return false;
-    outScan = std::move(readyScan_);
+    outScan       = std::move(readyScan_);
     hasReadyScan_ = false;
     return true;
 }
@@ -379,8 +374,8 @@ bool EspUdpClient::popCompletedScan(std::vector<RawLidarSample>& outScan)
 EspLiveStatus EspUdpClient::status() const
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    EspLiveStatus s = status_;
-    const int64_t now = steadyNowUs();
+    EspLiveStatus               s   = status_;
+    const int64_t               now = steadyNowUs();
     if (now - lastRxUs_ > 1500000) s.connected = false;
     for (int i = 0; i < 3; ++i)
         if (!s.usReceivedAt[i] || now - s.usReceivedAt[i] > 350000) s.usMm[i] = UINT16_MAX;
@@ -413,10 +408,9 @@ bool LocalHttpServer::start(uint16_t port, HandlerFn handler, bool lanAccess)
     // Dashboard, SLAM and the vision client run on the same PC, so loopback is enough.
     // The API has no authentication; --lan exposes it to every host on the network.
     addr.sin_addr.s_addr = htonl(lanAccess ? INADDR_ANY : INADDR_LOOPBACK);
-    addr.sin_port = htons(port);
+    addr.sin_port        = htons(port);
 
-    if (bind(ls, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
-        listen(ls, 64) == SOCKET_ERROR)
+    if (bind(ls, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR || listen(ls, 64) == SOCKET_ERROR)
     {
         closesocket(ls);
         return false;
@@ -427,7 +421,9 @@ bool LocalHttpServer::start(uint16_t port, HandlerFn handler, bool lanAccess)
     acceptThread_ = std::thread(&LocalHttpServer::acceptLoop, this);
     return true;
 #else
-    (void)port; (void)handler; (void)lanAccess;
+    (void)port;
+    (void)handler;
+    (void)lanAccess;
     return false;
 #endif
 }
@@ -455,9 +451,8 @@ void LocalHttpServer::acceptLoop()
     while (running_.load())
     {
         sockaddr_in clientAddr{};
-        int len = sizeof(clientAddr);
-        SOCKET cs = accept(static_cast<SOCKET>(listenSock_),
-                           reinterpret_cast<sockaddr*>(&clientAddr), &len);
+        int         len = sizeof(clientAddr);
+        SOCKET      cs  = accept(static_cast<SOCKET>(listenSock_), reinterpret_cast<sockaddr*>(&clientAddr), &len);
         if (cs == INVALID_SOCKET) continue;
 
         // Dispatch every HTTP connection concurrently so Chrome's idle speculative pre-connect
@@ -465,10 +460,13 @@ void LocalHttpServer::acceptLoop()
         if (activeWorkers_.load() < 32)
         {
             ++activeWorkers_;
-            std::thread([this, cs]() {
-                handleClient(static_cast<uintptr_t>(cs));
-                --activeWorkers_;
-            }).detach();
+            std::thread(
+                [this, cs]()
+                {
+                    handleClient(static_cast<uintptr_t>(cs));
+                    --activeWorkers_;
+                })
+                .detach();
         }
         else
         {
@@ -481,15 +479,15 @@ void LocalHttpServer::acceptLoop()
 void LocalHttpServer::handleClient(uintptr_t clientSock)
 {
 #ifdef _WIN32
-    SOCKET cs = static_cast<SOCKET>(clientSock);
-    DWORD timeoutMs = 600;
+    SOCKET cs        = static_cast<SOCKET>(clientSock);
+    DWORD  timeoutMs = 600;
     setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
     setsockopt(cs, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
 
     std::string req;
     req.reserve(2048);
-    char chunk[1024];
-    size_t headerEnd = std::string::npos;
+    char   chunk[1024];
+    size_t headerEnd  = std::string::npos;
     size_t contentLen = 0;
 
     while (req.size() < 65536)
@@ -503,7 +501,7 @@ void LocalHttpServer::handleClient(uintptr_t clientSock)
             if (headerEnd != std::string::npos)
             {
                 const std::string headers = req.substr(0, headerEnd);
-                auto pos = headers.find("Content-Length:");
+                auto              pos     = headers.find("Content-Length:");
                 if (pos == std::string::npos) pos = headers.find("content-length:");
                 if (pos != std::string::npos)
                 {
@@ -526,12 +524,12 @@ void LocalHttpServer::handleClient(uintptr_t clientSock)
     if (headerEnd != std::string::npos)
     {
         std::istringstream lineStream(req.substr(0, req.find("\r\n")));
-        std::string method, path;
+        std::string        method, path;
         lineStream >> method >> path;
         const std::string body = req.substr(headerEnd + 4, contentLen);
 
         std::string contentType = "application/json; charset=utf-8";
-        int status = 200;
+        int         status      = 200;
         std::string respBody;
 
         if (method == "OPTIONS")
@@ -543,10 +541,11 @@ void LocalHttpServer::handleClient(uintptr_t clientSock)
             respBody = handler_(method, path, body, contentType, status);
         }
 
-        const char* statusText = (status == 200) ? "OK" :
-                                 (status == 204) ? "No Content" :
-                                 (status == 400) ? "Bad Request" :
-                                 (status == 404) ? "Not Found" : "Error";
+        const char* statusText = (status == 200)   ? "OK"
+                                 : (status == 204) ? "No Content"
+                                 : (status == 400) ? "Bad Request"
+                                 : (status == 404) ? "Not Found"
+                                                   : "Error";
 
         std::ostringstream hdr;
         hdr << "HTTP/1.1 " << status << ' ' << statusText << "\r\n"
@@ -562,8 +561,7 @@ void LocalHttpServer::handleClient(uintptr_t clientSock)
             size_t totalSent = 0;
             while (totalSent < respBody.size())
             {
-                const int s = send(cs, respBody.data() + totalSent,
-                                   static_cast<int>(respBody.size() - totalSent), 0);
+                const int s = send(cs, respBody.data() + totalSent, static_cast<int>(respBody.size() - totalSent), 0);
                 if (s <= 0) break;
                 totalSent += static_cast<size_t>(s);
             }
@@ -582,7 +580,7 @@ namespace
 size_t findJsonValueStart(const std::string& json, const char* key)
 {
     const std::string pattern = std::string("\"") + key + "\"";
-    size_t pos = json.find(pattern);
+    size_t            pos     = json.find(pattern);
     if (pos == std::string::npos) return std::string::npos;
     pos = json.find(':', pos + pattern.size());
     if (pos == std::string::npos) return std::string::npos;
@@ -599,7 +597,7 @@ std::optional<double> jsonNumber(const std::string& json, const char* key)
 {
     const size_t pos = findJsonValueStart(json, key);
     if (pos == std::string::npos) return std::nullopt;
-    char* end = nullptr;
+    char*        end = nullptr;
     const double val = std::strtod(json.c_str() + pos, &end);
     if (end == json.c_str() + pos || !std::isfinite(val)) return std::nullopt;
     return val;

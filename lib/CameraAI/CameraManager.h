@@ -3,11 +3,12 @@
 
 #include "esp_camera.h"
 
-class CameraManager {
+class CameraManager
+{
 public:
-    bool begin();
+    bool         begin();
     camera_fb_t* captureImage();
-    void releaseImage(camera_fb_t* image);
+    void         releaseImage(camera_fb_t* image);
 };
 
 #endif

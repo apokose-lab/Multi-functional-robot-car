@@ -17,7 +17,7 @@ void AsyncUltrasonicArray::begin()
         digitalWrite(channels_[i].trigPin, LOW);
         pinMode(channels_[i].echoPin, INPUT_PULLDOWN);
         channels_[i].filteredMm = OPEN_SPACE_MM;
-        channels_[i].lastRawMm = OPEN_SPACE_MM;
+        channels_[i].lastRawMm  = OPEN_SPACE_MM;
     }
     attachInterrupt(digitalPinToInterrupt(channels_[0].echoPin), isr0, CHANGE);
     attachInterrupt(digitalPinToInterrupt(channels_[1].echoPin), isr1, CHANGE);
@@ -27,11 +27,11 @@ void AsyncUltrasonicArray::begin()
 void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
 {
     const float prevMm = ch.lastRawMm;
-    ch.lastRawMm = mm;
-    ch.stuckHighCount = 0;
+    ch.lastRawMm       = mm;
+    ch.stuckHighCount  = 0;
 
     ch.samplesMm[ch.sampleIdx] = mm;
-    ch.sampleIdx = (ch.sampleIdx + 1) % 3;
+    ch.sampleIdx               = (ch.sampleIdx + 1) % 3;
     if (ch.sampleCount < 3) ++ch.sampleCount;
 
     // Immediate bumper-contact protection
@@ -71,20 +71,20 @@ void AsyncUltrasonicArray::pushSample(Channel& ch, float mm)
 void AsyncUltrasonicArray::update()
 {
     const unsigned long nowMs = millis();
-    const uint32_t nowUs = static_cast<uint32_t>(esp_timer_get_time());
+    const uint32_t      nowUs = static_cast<uint32_t>(esp_timer_get_time());
 
     if (activeIdx_ < COUNT)
     {
-        const uint8_t idx = activeIdx_;
-        Channel& ch = channels_[idx];
-        const bool done = ch.echoDone;
-        const bool timedOut = (nowUs - triggerSentUs_) >= ECHO_WINDOW_US;
+        const uint8_t idx      = activeIdx_;
+        Channel&      ch       = channels_[idx];
+        const bool    done     = ch.echoDone;
+        const bool    timedOut = (nowUs - triggerSentUs_) >= ECHO_WINDOW_US;
 
         if (done || timedOut)
         {
-            activeIdx_ = 255;
+            activeIdx_     = 255;
             ch.waitingFall = false;
-            lastFinishMs_ = nowMs;
+            lastFinishMs_  = nowMs;
 
             if (done)
             {
@@ -99,7 +99,7 @@ void AsyncUltrasonicArray::update()
                     }
                     else
                     {
-                        const float gap = distMm - ch.insetMm;
+                        const float gap     = distMm - ch.insetMm;
                         const float clamped = gap <= 0.0f ? 0.0f : (gap > OPEN_SPACE_MM ? OPEN_SPACE_MM : gap);
                         pushSample(ch, clamped);
                     }
@@ -126,7 +126,7 @@ void AsyncUltrasonicArray::update()
     }
 
     const uint8_t candIdx = SCHEDULE[schedPos_];
-    Channel& ch = channels_[candIdx];
+    Channel&      ch      = channels_[candIdx];
 
     // If an HC-SR04 clone still holds ECHO HIGH, wait 12 ms (and recover if unplugged/stuck > 3 checks)
     if (digitalRead(ch.echoPin) == HIGH)
@@ -143,11 +143,11 @@ void AsyncUltrasonicArray::update()
         return;
     }
 
-    schedPos_ = (schedPos_ + 1) & 0x03;
-    ch.echoDone = false;
+    schedPos_      = (schedPos_ + 1) & 0x03;
+    ch.echoDone    = false;
     ch.waitingFall = false;
-    ch.pulseUs = 0;
-    activeIdx_ = candIdx;
+    ch.pulseUs     = 0;
+    activeIdx_     = candIdx;
 
     digitalWrite(ch.trigPin, LOW);
     delayMicroseconds(2);
@@ -168,14 +168,14 @@ void ARDUINO_ISR_ATTR AsyncUltrasonicArray::handleEdge(uint8_t idx)
     const uint32_t t = static_cast<uint32_t>(esp_timer_get_time());
     if (digitalRead(ch.echoPin) == HIGH)
     {
-        ch.riseUs = t;
+        ch.riseUs      = t;
         ch.waitingFall = true;
     }
     else if (ch.waitingFall)
     {
-        ch.pulseUs = t - ch.riseUs;
+        ch.pulseUs     = t - ch.riseUs;
         ch.waitingFall = false;
-        ch.echoDone = true;
+        ch.echoDone    = true;
     }
 }
 

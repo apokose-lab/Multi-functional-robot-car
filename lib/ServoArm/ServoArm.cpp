@@ -10,88 +10,107 @@
  *        and 2D 3-DOF Inverse Kinematics engine for the Cytron Motion 2350 Pro.
  */
 
-namespace {
-    constexpr float kDegToRad = 0.017453292519943295f;
-    constexpr float kRadToDeg = 57.29577951308232f;
-}
+namespace
+{
+constexpr float kDegToRad = 0.017453292519943295f;
+constexpr float kRadToDeg = 57.29577951308232f;
+} // namespace
 
-ServoArm::ServoArm() {
+ServoArm::ServoArm()
+{
     // Initialize joint definitions matching the verified Arduino R4 parameters,
     // with J3 resting / auto-release angle set to PARK_J3 (0.0 deg).
     // All joints boot detached (0% duty) assuming physical arm rests near rest pose.
-    joints_[0] = {15.0f,    165.0f,   PARK_J1, PARK_J1, PARK_J1, PARK_J1, 110, 145, 0, 0, false, false, false, false, 0}; // J1: Base (Dual SER0049)
-    joints_[1] = { 5.0f,    175.0f,   PARK_J2, PARK_J2, PARK_J2, PARK_J2,  45,  75, 0, 0, false, false, false, false, 0}; // J2: Mid  (SER0049)
-    joints_[2] = { 0.0f,    180.0f,   PARK_J3, PARK_J3, PARK_J3, PARK_J3,  30,  50, 0, 0, false, false, false, false, 0}; // J3: Wrist (MG90S)
-    joints_[3] = {GRIP_MIN, GRIP_MAX, PARK_J4, PARK_J4, PARK_J4, PARK_J4,  25,  40, 0, 0, false, false, false, false, 0}; // J4: Gripper (MG90S)
+    joints_[0] = {15.0f, 165.0f, PARK_J1, PARK_J1, PARK_J1, PARK_J1, 110, 145,
+                  0,     0,      false,   false,   false,   false,   0}; // J1: Base (Dual SER0049)
+    joints_[1] = {5.0f, 175.0f, PARK_J2, PARK_J2, PARK_J2, PARK_J2, 45, 75,
+                  0,    0,      false,   false,   false,   false,   0}; // J2: Mid  (SER0049)
+    joints_[2] = {0.0f, 180.0f, PARK_J3, PARK_J3, PARK_J3, PARK_J3, 30, 50,
+                  0,    0,      false,   false,   false,   false,   0}; // J3: Wrist (MG90S)
+    joints_[3] = {GRIP_MIN, GRIP_MAX, PARK_J4, PARK_J4, PARK_J4, PARK_J4, 25, 40,
+                  0,        0,        false,   false,   false,   false,   0}; // J4: Gripper (MG90S)
 }
 
 // ============================================================================
 // 1. RP2350 NATIVE HARDWARE PWM HAL (Zero Startup Spike, 50 Hz, 1 us Resolution)
 // ============================================================================
-void ServoArm::halInitPin(uint8_t pin) {
+void ServoArm::halInitPin(uint8_t pin)
+{
     // Drive pin solidly LOW before handing over to hardware PWM
     gpio_init(pin);
     gpio_set_dir(pin, GPIO_OUT);
     gpio_put(pin, 0);
 }
 
-void ServoArm::halInitSlice(uint8_t slice) {
+void ServoArm::halInitSlice(uint8_t slice)
+{
     // Configure PWM slice so 1 tick = 1.0 us (1 MHz counter clock)
     // Wrap = 19999 => 20,000 us period = exact 50.000 Hz servo frame rate.
     const float clkDiv = static_cast<float>(clock_get_hz(clk_sys)) / 1000000.0f;
-    pwm_config cfg = pwm_get_default_config();
+    pwm_config  cfg    = pwm_get_default_config();
     pwm_config_set_clkdiv(&cfg, clkDiv);
     pwm_config_set_wrap(&cfg, PWM_WRAP_US);
 
-    pwm_init(slice, &cfg, false);      // Configure while disabled
-    pwm_set_both_levels(slice, 0, 0);  // 0% duty on both A and B channels (relaxed / LOW)
+    pwm_init(slice, &cfg, false);     // Configure while disabled
+    pwm_set_both_levels(slice, 0, 0); // 0% duty on both A and B channels (relaxed / LOW)
 }
 
-void ServoArm::halInitAll() {
+void ServoArm::halInitAll()
+{
     const uint8_t pins[5] = {PIN_J1_S1, PIN_J1_S2, PIN_J2, PIN_J3, PIN_J4_GRIP};
 
     // Step 1: Force all 5 servo signal lines LOW immediately
-    for (uint8_t p : pins) {
+    for (uint8_t p : pins)
+    {
         halInitPin(p);
     }
 
     // Step 2: Configure each unique PWM slice used by our 5 servo pins (Slices 0, 1, 2)
     uint8_t initializedSlices[5] = {255, 255, 255, 255, 255};
-    uint8_t sliceCount = 0;
-    for (uint8_t p : pins) {
-        const uint8_t s = pwm_gpio_to_slice_num(p);
-        bool seen = false;
-        for (uint8_t i = 0; i < sliceCount; i++) {
-            if (initializedSlices[i] == s) {
+    uint8_t sliceCount           = 0;
+    for (uint8_t p : pins)
+    {
+        const uint8_t s    = pwm_gpio_to_slice_num(p);
+        bool          seen = false;
+        for (uint8_t i = 0; i < sliceCount; i++)
+        {
+            if (initializedSlices[i] == s)
+            {
                 seen = true;
                 break;
             }
         }
-        if (!seen) {
+        if (!seen)
+        {
             halInitSlice(s);
             initializedSlices[sliceCount++] = s;
         }
     }
 
     // Step 3: Route pins to PWM peripheral (still at 0% duty) and start slices
-    for (uint8_t p : pins) {
+    for (uint8_t p : pins)
+    {
         gpio_set_function(p, GPIO_FUNC_PWM);
     }
-    for (uint8_t i = 0; i < sliceCount; i++) {
+    for (uint8_t i = 0; i < sliceCount; i++)
+    {
         pwm_set_enabled(initializedSlices[i], true);
     }
 }
 
-float ServoArm::angleToPulseUs(float angle, float minUs, float maxUs) {
+float ServoArm::angleToPulseUs(float angle, float minUs, float maxUs)
+{
     const float a = constrain(angle, 0.0f, 180.0f);
     return minUs + (a / 180.0f) * (maxUs - minUs);
 }
 
-void ServoArm::halWriteJoint(uint8_t idx, float angle) {
-    if (idx == 0) {
+void ServoArm::halWriteJoint(uint8_t idx, float angle)
+{
+    if (idx == 0)
+    {
         // Dual opposing SER0049 servos on shared shaft (mechanically aligned, no software offset)
-        const float a1 = constrain(angle, 0.0f, 180.0f);
-        const float a2 = constrain(180.0f - a1, 0.0f, 180.0f);
+        const float    a1  = constrain(angle, 0.0f, 180.0f);
+        const float    a2  = constrain(180.0f - a1, 0.0f, 180.0f);
         const uint16_t us1 = static_cast<uint16_t>(lroundf(angleToPulseUs(a1, SER0049_MIN_US, SER0049_MAX_US)));
         const uint16_t us2 = static_cast<uint16_t>(lroundf(angleToPulseUs(a2, SER0049_MIN_US, SER0049_MAX_US)));
 
@@ -100,54 +119,78 @@ void ServoArm::halWriteJoint(uint8_t idx, float angle) {
         const uint8_t c1 = pwm_gpio_to_channel(PIN_J1_S1);
         const uint8_t c2 = pwm_gpio_to_channel(PIN_J1_S2);
 
-        if (s1 == s2 && c1 != c2) {
+        if (s1 == s2 && c1 != c2)
+        {
             // Update both opposing base servos atomically in the same hardware clock cycle
-            if (c1 == PWM_CHAN_A) {
+            if (c1 == PWM_CHAN_A)
+            {
                 pwm_set_both_levels(s1, us1, us2);
-            } else {
+            }
+            else
+            {
                 pwm_set_both_levels(s1, us2, us1);
             }
-        } else {
+        }
+        else
+        {
             pwm_set_chan_level(s1, c1, us1);
             pwm_set_chan_level(s2, c2, us2);
         }
-    } else if (idx == 1) {
+    }
+    else if (idx == 1)
+    {
         const uint16_t us = static_cast<uint16_t>(lroundf(angleToPulseUs(angle, SER0049_MIN_US, SER0049_MAX_US)));
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J2), pwm_gpio_to_channel(PIN_J2), us);
-    } else if (idx == 2) {
+    }
+    else if (idx == 2)
+    {
         const uint16_t us = static_cast<uint16_t>(lroundf(angleToPulseUs(angle, MG90S_MIN_US, MG90S_MAX_US)));
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J3), pwm_gpio_to_channel(PIN_J3), us);
-    } else if (idx == 3) {
-        const float a = constrain(angle, GRIP_MIN, GRIP_MAX);
+    }
+    else if (idx == 3)
+    {
+        const float    a  = constrain(angle, GRIP_MIN, GRIP_MAX);
         const uint16_t us = static_cast<uint16_t>(lroundf(angleToPulseUs(a, MG90S_MIN_US, MG90S_MAX_US)));
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J4_GRIP), pwm_gpio_to_channel(PIN_J4_GRIP), us);
     }
 }
 
-void ServoArm::halEnableJoint(uint8_t idx) {
+void ServoArm::halEnableJoint(uint8_t idx)
+{
     if (idx >= NUM_JOINTS || joints_[idx].isAttached) return;
     joints_[idx].isAttached = true;
     // Output exact current angle on the very first PWM cycle to eliminate startup jerk
     halWriteJoint(idx, joints_[idx].currAngle);
 }
 
-void ServoArm::halDisableJoint(uint8_t idx) {
+void ServoArm::halDisableJoint(uint8_t idx)
+{
     if (idx >= NUM_JOINTS) return;
     // Set duty cycle to 0% synchronously to relax the servo cleanly
-    if (idx == 0) {
+    if (idx == 0)
+    {
         const uint8_t s1 = pwm_gpio_to_slice_num(PIN_J1_S1);
         const uint8_t s2 = pwm_gpio_to_slice_num(PIN_J1_S2);
-        if (s1 == s2 && pwm_gpio_to_channel(PIN_J1_S1) != pwm_gpio_to_channel(PIN_J1_S2)) {
+        if (s1 == s2 && pwm_gpio_to_channel(PIN_J1_S1) != pwm_gpio_to_channel(PIN_J1_S2))
+        {
             pwm_set_both_levels(s1, 0, 0);
-        } else {
+        }
+        else
+        {
             pwm_set_chan_level(s1, pwm_gpio_to_channel(PIN_J1_S1), 0);
             pwm_set_chan_level(s2, pwm_gpio_to_channel(PIN_J1_S2), 0);
         }
-    } else if (idx == 1) {
+    }
+    else if (idx == 1)
+    {
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J2), pwm_gpio_to_channel(PIN_J2), 0);
-    } else if (idx == 2) {
+    }
+    else if (idx == 2)
+    {
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J3), pwm_gpio_to_channel(PIN_J3), 0);
-    } else if (idx == 3) {
+    }
+    else if (idx == 3)
+    {
         pwm_set_chan_level(pwm_gpio_to_slice_num(PIN_J4_GRIP), pwm_gpio_to_channel(PIN_J4_GRIP), 0);
     }
 
@@ -158,7 +201,8 @@ void ServoArm::halDisableJoint(uint8_t idx) {
     joints_[idx].targetAngle    = joints_[idx].currAngle;
 }
 
-void ServoArm::begin() {
+void ServoArm::begin()
+{
     halInitAll();
     lastUpdateTime_ = millis();
     state_          = ArmState::IDLE;
@@ -170,9 +214,11 @@ void ServoArm::begin() {
 // ============================================================================
 // 2. SEQUENTIAL MOTION ENGINE (Quintic S-Curve, 50 Hz Non-Blocking)
 // ============================================================================
-void ServoArm::resetMotionQueue() {
+void ServoArm::resetMotionQueue()
+{
     queueCount_ = 0;
-    for (uint8_t i = 0; i < NUM_JOINTS; i++) {
+    for (uint8_t i = 0; i < NUM_JOINTS; i++)
+    {
         joints_[i].isMoving       = false;
         joints_[i].pendingRelease = false;
         joints_[i].waitingRelease = false;
@@ -183,7 +229,8 @@ void ServoArm::resetMotionQueue() {
     hasActiveTask_    = false;
 }
 
-bool ServoArm::startJointMove(uint8_t idx, float newTarget) {
+bool ServoArm::startJointMove(uint8_t idx, float newTarget)
+{
     if (idx >= NUM_JOINTS) return false;
     Joint& j = joints_[idx];
 
@@ -192,10 +239,12 @@ bool ServoArm::startJointMove(uint8_t idx, float newTarget) {
     const float dist          = fabsf(clamped - j.currAngle);
 
     // Already at target: if it is a release angle and still energized, schedule auto-release
-    if (dist < 0.1f) {
+    if (dist < 0.1f)
+    {
         j.targetAngle = clamped;
         j.isMoving    = false;
-        if (shouldRelease && j.isAttached) {
+        if (shouldRelease && j.isAttached)
+        {
             j.pendingRelease   = true;
             j.waitingRelease   = true;
             j.releaseStartTime = millis();
@@ -205,7 +254,8 @@ bool ServoArm::startJointMove(uint8_t idx, float newTarget) {
     }
 
     const bool wasDetached = !j.isAttached;
-    if (wasDetached) {
+    if (wasDetached)
+    {
         halEnableJoint(idx);
     }
 
@@ -218,42 +268,50 @@ bool ServoArm::startJointMove(uint8_t idx, float newTarget) {
     const uint32_t speedMs = wasDetached ? j.wakeSpeedMs : j.normalSpeedMs;
     const uint32_t minDur  = (idx == 0) ? 400UL : 220UL;
     const uint32_t calcDur = static_cast<uint32_t>(dist * static_cast<float>(speedMs));
-    j.moveDuration  = (calcDur > minDur) ? calcDur : minDur;
-    j.moveStartTime = millis() + (wasDetached ? WAKE_STABILIZE_MS : 0UL);
-    j.isMoving      = true;
+    j.moveDuration         = (calcDur > minDur) ? calcDur : minDur;
+    j.moveStartTime        = millis() + (wasDetached ? WAKE_STABILIZE_MS : 0UL);
+    j.isMoving             = true;
     return true;
 }
 
-void ServoArm::enqueueMove(uint8_t idx, float target, bool allowCoalesce) {
+void ServoArm::enqueueMove(uint8_t idx, float target, bool allowCoalesce)
+{
     if (idx >= NUM_JOINTS) return;
     const float clamped = constrain(target, joints_[idx].minAngle, joints_[idx].maxAngle);
 
-    if (allowCoalesce) {
+    if (allowCoalesce)
+    {
         // Update immediately if this joint is already active and no other moves are queued
-        if (activeJoint_ == static_cast<int8_t>(idx) && queueCount_ == 0) {
-            if (!startJointMove(idx, clamped)) {
+        if (activeJoint_ == static_cast<int8_t>(idx) && queueCount_ == 0)
+        {
+            if (!startJointMove(idx, clamped))
+            {
                 activeJoint_ = -1;
             }
             return;
         }
 
         // Coalesce repeated manual commands for the same queued joint
-        for (uint8_t i = 0; i < queueCount_; i++) {
-            if (moveQueue_[i].idx == idx) {
+        for (uint8_t i = 0; i < queueCount_; i++)
+        {
+            if (moveQueue_[i].idx == idx)
+            {
                 moveQueue_[i].target = clamped;
                 return;
             }
         }
     }
 
-    if (queueCount_ < MAX_QUEUE) {
+    if (queueCount_ < MAX_QUEUE)
+    {
         moveQueue_[queueCount_].idx    = idx;
         moveQueue_[queueCount_].target = clamped;
         queueCount_++;
     }
 }
 
-ArmState ServoArm::inferStationaryState() const {
+ArmState ServoArm::inferStationaryState() const
+{
     const bool j1AtRest = fabsf(joints_[0].currAngle - PARK_J1) <= 1.5f;
     const bool j2AtRest = fabsf(joints_[1].currAngle - PARK_J2) <= 1.5f;
     const bool j3AtRest = fabsf(joints_[2].currAngle - PARK_J3) <= 1.5f;
@@ -262,86 +320,103 @@ ArmState ServoArm::inferStationaryState() const {
     const bool j2AtCarry = fabsf(joints_[1].currAngle - config_.carryJ2Deg) <= 1.5f;
     const bool j3AtCarry = fabsf(joints_[2].currAngle - config_.carryJ3Deg) <= 1.5f;
 
-    const bool gripOpen  = fabsf(joints_[3].currAngle - GRIP_OPEN) <= 1.5f;
+    const bool gripOpen = fabsf(joints_[3].currAngle - GRIP_OPEN) <= 1.5f;
 
-    if (j1AtRest && j2AtRest && j3AtRest && gripOpen) {
+    if (j1AtRest && j2AtRest && j3AtRest && gripOpen)
+    {
         return ArmState::IDLE;
     }
-    if (j1AtCarry && j2AtCarry && j3AtCarry && !gripOpen) {
+    if (j1AtCarry && j2AtCarry && j3AtCarry && !gripOpen)
+    {
         return ArmState::HOLDING;
     }
     return ArmState::DEPLOYED;
 }
 
-void ServoArm::update() {
+void ServoArm::update()
+{
     const uint32_t now = millis();
     if (now - lastUpdateTime_ < UPDATE_INTERVAL_MS) return;
     lastUpdateTime_ = now;
 
     // 1. Interpolate active joint trajectory & process auto-release timers
-    for (uint8_t i = 0; i < NUM_JOINTS; i++) {
+    for (uint8_t i = 0; i < NUM_JOINTS; i++)
+    {
         Joint& j = joints_[i];
 
-        if (j.isMoving) {
+        if (j.isMoving)
+        {
             const int32_t elapsed = static_cast<int32_t>(now - j.moveStartTime);
             if (elapsed < 0) continue; // Waiting for WAKE_STABILIZE_MS to finish
 
             float t = static_cast<float>(elapsed) / static_cast<float>(j.moveDuration);
-            if (t >= 1.0f) {
+            if (t >= 1.0f)
+            {
                 t          = 1.0f;
                 j.isMoving = false;
             }
 
             // Quintic S-curve: zero velocity & zero acceleration at both endpoints
             const float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-            j.currAngle = j.moveStartAngle + (j.targetAngle - j.moveStartAngle) * eased;
+            j.currAngle       = j.moveStartAngle + (j.targetAngle - j.moveStartAngle) * eased;
             halWriteJoint(i, j.currAngle);
 
-            if (!j.isMoving && j.pendingRelease) {
+            if (!j.isMoving && j.pendingRelease)
+            {
                 j.waitingRelease   = true;
                 j.releaseStartTime = now;
             }
         }
 
-        if (j.waitingRelease && (now - j.releaseStartTime >= RELEASE_SETTLE_MS)) {
+        if (j.waitingRelease && (now - j.releaseStartTime >= RELEASE_SETTLE_MS))
+        {
             halDisableJoint(i);
         }
     }
 
     // 2. Check if the currently active joint has fully settled/released
-    if (activeJoint_ != -1) {
+    if (activeJoint_ != -1)
+    {
         const Joint& aj = joints_[activeJoint_];
-        if (!aj.isMoving && !aj.waitingRelease) {
+        if (!aj.isMoving && !aj.waitingRelease)
+        {
             activeJoint_      = -1;
             seqCooldownUntil_ = now + SEQ_PAUSE_MS; // Pause to damp robot chassis vibration
         }
     }
 
     // 3. Dispatch next queued joint once inter-joint damping pause expires
-    while (activeJoint_ == -1 && queueCount_ > 0 && static_cast<int32_t>(now - seqCooldownUntil_) >= 0) {
+    while (activeJoint_ == -1 && queueCount_ > 0 && static_cast<int32_t>(now - seqCooldownUntil_) >= 0)
+    {
         const QueueItem next = moveQueue_[0];
-        for (uint8_t i = 1; i < queueCount_; i++) {
+        for (uint8_t i = 1; i < queueCount_; i++)
+        {
             moveQueue_[i - 1] = moveQueue_[i];
         }
         queueCount_--;
 
-        if (startJointMove(next.idx, next.target)) {
+        if (startJointMove(next.idx, next.target))
+        {
             activeJoint_ = static_cast<int8_t>(next.idx);
         }
     }
 
     // 4. Transition arm state once all queued moves & auto-release settles finish
-    if (hasActiveTask_ && activeJoint_ == -1 && queueCount_ == 0) {
+    if (hasActiveTask_ && activeJoint_ == -1 && queueCount_ == 0)
+    {
         bool anyBusy = false;
-        for (uint8_t i = 0; i < NUM_JOINTS; i++) {
-            if (joints_[i].isMoving || joints_[i].waitingRelease) {
+        for (uint8_t i = 0; i < NUM_JOINTS; i++)
+        {
+            if (joints_[i].isMoving || joints_[i].waitingRelease)
+            {
                 anyBusy = true;
                 break;
             }
         }
-        if (!anyBusy) {
-            hasActiveTask_ = false;
-            state_         = inferStateOnDone_ ? inferStationaryState() : postTaskState_;
+        if (!anyBusy)
+        {
+            hasActiveTask_    = false;
+            state_            = inferStateOnDone_ ? inferStationaryState() : postTaskState_;
             inferStateOnDone_ = false;
         }
     }
@@ -350,7 +425,8 @@ void ServoArm::update() {
 // ============================================================================
 // 3. 2D 3-DOF INVERSE KINEMATICS SOLVER (Sagittal Plane X-Z)
 // ============================================================================
-bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const {
+bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const
+{
     const float l1 = config_.l1Cm;
     const float l2 = config_.l2Cm;
     const float l3 = config_.l3Cm;
@@ -361,7 +437,7 @@ bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, A
 
     // 2. Back-calculate Wrist (J3) position from Gripper tip & desired approach pitch phi
     const float xw = xTipCm - l3 * cosf(phiRad);
-    const float zw = zRel   - l3 * sinf(phiRad);
+    const float zw = zRel - l3 * sinf(phiRad);
 
     // 3. Solve 2-link triangle (L1, L2) to Wrist (xw, zw) via Law of Cosines
     const float rSq = xw * xw + zw * zw;
@@ -372,7 +448,8 @@ bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, A
     if (denom < 0.0001f) return false;
 
     float cosS2 = (rSq - l1 * l1 - l2 * l2) / denom;
-    if (cosS2 < -1.0001f || cosS2 > 1.0001f) {
+    if (cosS2 < -1.0001f || cosS2 > 1.0001f)
+    {
         return false; // Target is beyond reach (r > L1 + L2) or too close (r < |L1 - L2|)
     }
     cosS2 = constrain(cosS2, -1.0f, 1.0f);
@@ -403,7 +480,8 @@ bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, A
     // Floor collision guard for elbow (J2) and wrist (J3) joints
     const float zJ2Ground = config_.zBaseCm + l1 * sinf(theta1Rad);
     const float zJ3Ground = config_.zBaseCm + zw;
-    if (zJ2Ground < config_.minJointClearanceCm || zJ3Ground < config_.minJointClearanceCm) {
+    if (zJ2Ground < config_.minJointClearanceCm || zJ3Ground < config_.minJointClearanceCm)
+    {
         return false;
     }
 
@@ -427,27 +505,32 @@ bool ServoArm::solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, A
     return true;
 }
 
-ArmIKSolution ServoArm::solveIK(float distanceFromSensorCm, float heightGroundCm) const {
+ArmIKSolution ServoArm::solveIK(float distanceFromSensorCm, float heightGroundCm) const
+{
     ArmIKSolution sol;
-    const float xTipCm = distanceFromSensorCm + config_.xOffsetCm;
-    const float zTipCm = (heightGroundCm > 0.0f) ? heightGroundCm : config_.defaultPickHeightCm;
+    const float   xTipCm = distanceFromSensorCm + config_.xOffsetCm;
+    const float   zTipCm = (heightGroundCm > 0.0f) ? heightGroundCm : config_.defaultPickHeightCm;
 
     // Preferred gripper pitch: approachFromVertDeg away from vertical downward (-90 deg)
     // Example: approachFromVertDeg = 30 => phi = -60 deg from +X horizontal
     const float preferredPhi = -90.0f + config_.approachFromVertDeg;
 
     // Try exact preferred approach angle first
-    if (solveIKForPitch(xTipCm, zTipCm, preferredPhi, sol)) {
+    if (solveIKForPitch(xTipCm, zTipCm, preferredPhi, sol))
+    {
         return sol;
     }
 
     // Fallback: search symmetrically in 5-degree steps within +/- pitchSearchWindowDeg
     const float maxWindow = fabsf(config_.pitchSearchWindowDeg);
-    for (float delta = 5.0f; delta <= maxWindow + 0.01f; delta += 5.0f) {
-        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi + delta, sol)) {
+    for (float delta = 5.0f; delta <= maxWindow + 0.01f; delta += 5.0f)
+    {
+        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi + delta, sol))
+        {
             return sol;
         }
-        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi - delta, sol)) {
+        if (solveIKForPitch(xTipCm, zTipCm, preferredPhi - delta, sol))
+        {
             return sol;
         }
     }
@@ -461,21 +544,23 @@ ArmIKSolution ServoArm::solveIK(float distanceFromSensorCm, float heightGroundCm
 // ============================================================================
 // 4. HIGH-LEVEL ARM COMMAND API & UART DISPATCHER
 // ============================================================================
-bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm) {
-    if (state_ == ArmState::BUSY) {
+bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm)
+{
+    if (state_ == ArmState::BUSY)
+    {
         lastError_ = ArmError::BUSY_REJECTED;
         return false;
     }
 
     const ArmIKSolution sol = solveIK(distanceFromSensorCm, heightGroundCm);
-    if (!sol.reachable) {
+    if (!sol.reachable)
+    {
         lastError_ = ArmError::IK_UNREACHABLE;
         return false;
     }
 
     // Compute a safe hover angle for J1 (tilted upward/back so the gripper clears the object)
-    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
-                                    joints_[0].minAngle, joints_[0].maxAngle);
+    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg, joints_[0].minAngle, joints_[0].maxAngle);
 
     resetMotionQueue();
     // 1. Open gripper before approaching
@@ -502,20 +587,22 @@ bool ServoArm::cmdPick(float distanceFromSensorCm, float heightGroundCm) {
     return true;
 }
 
-bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm) {
-    if (state_ == ArmState::BUSY) {
+bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm)
+{
+    if (state_ == ArmState::BUSY)
+    {
         lastError_ = ArmError::BUSY_REJECTED;
         return false;
     }
 
     const ArmIKSolution sol = solveIK(distanceFromSensorCm, heightGroundCm);
-    if (!sol.reachable) {
+    if (!sol.reachable)
+    {
         lastError_ = ArmError::IK_UNREACHABLE;
         return false;
     }
 
-    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg,
-                                    joints_[0].minAngle, joints_[0].maxAngle);
+    const float j1Hover = constrain(sol.j1Deg - config_.hoverLiftJ1Deg, joints_[0].minAngle, joints_[0].maxAngle);
 
     resetMotionQueue();
     // 1. Unfold sequentially to safe hover above drop spot while holding object
@@ -540,7 +627,8 @@ bool ServoArm::cmdDrop(float distanceFromSensorCm, float heightGroundCm) {
     return true;
 }
 
-void ServoArm::cmdReady() {
+void ServoArm::cmdReady()
+{
     resetMotionQueue();
     // Unfold bottom-up (J1 -> J2 -> J3) to keep center of mass stable
     enqueueMove(0, READY_J1, false);
@@ -553,7 +641,8 @@ void ServoArm::cmdReady() {
     lastError_     = ArmError::NONE;
 }
 
-void ServoArm::cmdPark() {
+void ServoArm::cmdPark()
+{
     resetMotionQueue();
     // Fold top-down (J4 -> J3 -> J2 -> J1) and auto-release each joint at rest
     enqueueMove(3, PARK_J4, false);
@@ -567,28 +656,28 @@ void ServoArm::cmdPark() {
     lastError_     = ArmError::NONE;
 }
 
-void ServoArm::cmdOpenGripper() {
+void ServoArm::cmdOpenGripper()
+{
     enqueueMove(3, GRIP_OPEN, true);
-    postTaskState_ = (state_ == ArmState::HOLDING || state_ == ArmState::IDLE)
-                         ? ArmState::IDLE
-                         : ArmState::DEPLOYED;
+    postTaskState_ = (state_ == ArmState::HOLDING || state_ == ArmState::IDLE) ? ArmState::IDLE : ArmState::DEPLOYED;
     state_         = ArmState::BUSY;
     hasActiveTask_ = true;
     lastError_     = ArmError::NONE;
 }
 
-void ServoArm::cmdCloseGripper() {
+void ServoArm::cmdCloseGripper()
+{
     enqueueMove(3, GRIP_CLOSE, true);
-    postTaskState_ = (state_ == ArmState::IDLE || state_ == ArmState::HOLDING)
-                         ? ArmState::HOLDING
-                         : ArmState::DEPLOYED;
+    postTaskState_ = (state_ == ArmState::IDLE || state_ == ArmState::HOLDING) ? ArmState::HOLDING : ArmState::DEPLOYED;
     state_         = ArmState::BUSY;
     hasActiveTask_ = true;
     lastError_     = ArmError::NONE;
 }
 
-bool ServoArm::cmdMoveJoint(uint8_t idx, float targetDeg) {
-    if (idx >= NUM_JOINTS) {
+bool ServoArm::cmdMoveJoint(uint8_t idx, float targetDeg)
+{
+    if (idx >= NUM_JOINTS)
+    {
         lastError_ = ArmError::INVALID_PARAM;
         return false;
     }
@@ -601,23 +690,28 @@ bool ServoArm::cmdMoveJoint(uint8_t idx, float targetDeg) {
     return true;
 }
 
-void ServoArm::stopAllMotion() {
+void ServoArm::stopAllMotion()
+{
     resetMotionQueue();
     state_     = inferStationaryState();
     lastError_ = ArmError::NONE;
 }
 
-void ServoArm::cmdRelaxAll() {
+void ServoArm::cmdRelaxAll()
+{
     resetMotionQueue();
-    for (uint8_t i = 0; i < NUM_JOINTS; i++) {
+    for (uint8_t i = 0; i < NUM_JOINTS; i++)
+    {
         halDisableJoint(i);
     }
     state_     = ArmState::IDLE;
     lastError_ = ArmError::NONE;
 }
 
-bool ServoArm::handleCommandPacket(const ArmCommandPacket& pkt) {
-    switch (static_cast<ArmCommandType>(pkt.cmd)) {
+bool ServoArm::handleCommandPacket(const ArmCommandPacket& pkt)
+{
+    switch (static_cast<ArmCommandType>(pkt.cmd))
+    {
         case ArmCommandType::PICK:
             return cmdPick(pkt.param1, pkt.param2);
         case ArmCommandType::DROP:
@@ -635,7 +729,8 @@ bool ServoArm::handleCommandPacket(const ArmCommandPacket& pkt) {
             cmdCloseGripper();
             return true;
         case ArmCommandType::MOVE_JOINT:
-            if (pkt.joint_id < 1 || pkt.joint_id > NUM_JOINTS) {
+            if (pkt.joint_id < 1 || pkt.joint_id > NUM_JOINTS)
+            {
                 lastError_ = ArmError::INVALID_PARAM;
                 return false;
             }

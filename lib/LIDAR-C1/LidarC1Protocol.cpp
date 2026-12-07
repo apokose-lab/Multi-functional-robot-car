@@ -7,9 +7,7 @@ bool parseHealthReply(const std::uint8_t* bytes, std::size_t size, HealthReply& 
         return false;
     }
 
-    constexpr std::uint8_t expectedDescriptor[] = {
-        0xA5, 0x5A, 0x03, 0x00, 0x00, 0x00, 0x06
-    };
+    constexpr std::uint8_t expectedDescriptor[] = {0xA5, 0x5A, 0x03, 0x00, 0x00, 0x00, 0x06};
     for (std::size_t i = 0; i < sizeof(expectedDescriptor); i++)
     {
         if (bytes[i] != expectedDescriptor[i])
@@ -23,7 +21,7 @@ bool parseHealthReply(const std::uint8_t* bytes, std::size_t size, HealthReply& 
         return false;
     }
     reply.errorCode = static_cast<std::uint16_t>(bytes[9] * 256u + bytes[8]);
-    reply.status = static_cast<HealthStatus>(rawStatus);
+    reply.status    = static_cast<HealthStatus>(rawStatus);
     return true;
 }
 
@@ -33,7 +31,7 @@ bool HealthReplyReceiver::push(const std::uint8_t byte, HealthReply& reply)
     {
         if (byte == 0xA5)
         {
-            buffer[0] = byte;
+            buffer[0]     = byte;
             bytesReceived = 1;
         }
 
@@ -44,7 +42,7 @@ bool HealthReplyReceiver::push(const std::uint8_t byte, HealthReply& reply)
     {
         if (byte == 0x5A)
         {
-            buffer[1] = byte;
+            buffer[1]     = byte;
             bytesReceived = 2;
         }
         else if (byte != 0xA5)
@@ -64,7 +62,7 @@ bool HealthReplyReceiver::push(const std::uint8_t byte, HealthReply& reply)
     }
 
     const bool parsed = parseHealthReply(buffer, bytesReceived, reply);
-    bytesReceived = 0;
+    bytesReceived     = 0;
     return parsed;
 }
 
@@ -77,7 +75,7 @@ bool parseScanPoint(const std::uint8_t* bytes, std::size_t size, ScanPoint& poin
 
     const bool newRotation = (bytes[0] & 0x01u) != 0;
     const bool invertStart = (bytes[0] & 0x02u) != 0;
-    const bool checkBit = (bytes[1] & 0x01u) != 0;
+    const bool checkBit    = (bytes[1] & 0x01u) != 0;
 
     if (newRotation == invertStart || !checkBit)
     {
@@ -85,7 +83,7 @@ bool parseScanPoint(const std::uint8_t* bytes, std::size_t size, ScanPoint& poin
     }
 
     const unsigned packedAngle = (static_cast<unsigned>(bytes[2]) << 8) | bytes[1];
-    const unsigned angleQ6 = packedAngle >> 1;
+    const unsigned angleQ6     = packedAngle >> 1;
     if (angleQ6 >= 360u * 64u)
     {
         return false;
@@ -93,18 +91,16 @@ bool parseScanPoint(const std::uint8_t* bytes, std::size_t size, ScanPoint& poin
 
     const unsigned distanceQ2 = (static_cast<unsigned>(bytes[4]) << 8) | bytes[3];
 
-    point.angleDeg = static_cast<float>(angleQ6) / 64.0f;
-    point.distanceMm = static_cast<float>(distanceQ2) / 4.0f;
-    point.quality = static_cast<std::uint8_t>(bytes[0] >> 2);
+    point.angleDeg    = static_cast<float>(angleQ6) / 64.0f;
+    point.distanceMm  = static_cast<float>(distanceQ2) / 4.0f;
+    point.quality     = static_cast<std::uint8_t>(bytes[0] >> 2);
     point.newRotation = newRotation;
     return true;
 }
 
 bool ScanReceiver::push(std::uint8_t byte, ScanPoint& point)
 {
-    constexpr std::uint8_t scanDescriptor[] = {
-        0xA5, 0x5A, 0x05, 0x00, 0x00, 0x40, 0x81
-    };
+    constexpr std::uint8_t scanDescriptor[] = {0xA5, 0x5A, 0x05, 0x00, 0x00, 0x40, 0x81};
 
     if (descriptorBytesReceived < sizeof(scanDescriptor))
     {

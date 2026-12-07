@@ -23,11 +23,11 @@ enum class PidControlMode : uint8_t
 class SmartWheelController
 {
 public:
-    static constexpr float MAX_RPM = RobotConstants::WHEEL_MAX_RPM;
+    static constexpr float   MAX_RPM      = RobotConstants::WHEEL_MAX_RPM;
     static constexpr int16_t MAX_SAFE_PWM = 185; // Protects 2S battery / 5V rail from 4-motor stall brownout
-    static constexpr float KFF = 1.45f;
-    static constexpr float KP  = 0.85f;
-    static constexpr float KI  = 1.10f;
+    static constexpr float   KFF          = 1.45f;
+    static constexpr float   KP           = 0.85f;
+    static constexpr float   KI           = 1.10f;
 
     void begin(Stream& serialPort);
 
@@ -39,10 +39,7 @@ public:
     // and stops the blocked axis immediately instead of coasting through a ramp!
     void brakeBlockedAxes(bool blockX, bool blockY, bool blockSpin);
 
-    void triggerBeep()
-    {
-        buzzerPending_ = 1;
-    }
+    void triggerBeep() { buzzerPending_ = 1; }
 
     void startWheelDiagnostic();
 
@@ -55,10 +52,7 @@ public:
         return lastFeedbackMs_ != 0 && (millis() - lastFeedbackMs_) < timeoutMs;
     }
 
-    bool allEncodersHealthy() const
-    {
-        return encAlive_[0] && encAlive_[1] && encAlive_[2] && encAlive_[3];
-    }
+    bool allEncodersHealthy() const { return encAlive_[0] && encAlive_[1] && encAlive_[2] && encAlive_[3]; }
 
     int16_t correctedRpm(int wheel) const
     {
@@ -66,20 +60,11 @@ public:
         return static_cast<int16_t>(feedback_.actual_rpm[wheel] * encSign_[wheel]);
     }
 
-    int16_t rawRpm(int wheel) const
-    {
-        return (wheel >= 0 && wheel < 4) ? feedback_.actual_rpm[wheel] : 0;
-    }
+    int16_t rawRpm(int wheel) const { return (wheel >= 0 && wheel < 4) ? feedback_.actual_rpm[wheel] : 0; }
 
-    int16_t appliedPwm(int wheel) const
-    {
-        return (wheel >= 0 && wheel < 4) ? feedback_.actual_pwm[wheel] : 0;
-    }
+    int16_t appliedPwm(int wheel) const { return (wheel >= 0 && wheel < 4) ? feedback_.actual_pwm[wheel] : 0; }
 
-    int8_t encoderSign(int wheel) const
-    {
-        return (wheel >= 0 && wheel < 4) ? encSign_[wheel] : 1;
-    }
+    int8_t encoderSign(int wheel) const { return (wheel >= 0 && wheel < 4) ? encSign_[wheel] : 1; }
 
     PidControlMode mode() const { return mode_; }
 
@@ -93,7 +78,10 @@ public:
     void armPark() { sendArmCommand(ArmCommandType::PARK); }
     void armOpenGripper() { sendArmCommand(ArmCommandType::OPEN_GRIPPER); }
     void armCloseGripper() { sendArmCommand(ArmCommandType::CLOSE_GRIPPER); }
-    void armMoveJoint(uint8_t jointId, float angleDeg) { sendArmCommand(ArmCommandType::MOVE_JOINT, jointId, angleDeg, 0.0f); }
+    void armMoveJoint(uint8_t jointId, float angleDeg)
+    {
+        sendArmCommand(ArmCommandType::MOVE_JOINT, jointId, angleDeg, 0.0f);
+    }
     void armStop() { sendArmCommand(ArmCommandType::STOP); }
     void armRelax() { sendArmCommand(ArmCommandType::RELAX_ALL); }
 
@@ -109,31 +97,31 @@ private:
 
     void transmitZero();
 
-    Stream* serial_ = nullptr;
-    PidControlMode mode_ = PidControlMode::OPEN_LOOP_RAMPED;
+    Stream*        serial_ = nullptr;
+    PidControlMode mode_   = PidControlMode::OPEN_LOOP_RAMPED;
 
-    int16_t targetVx_ = 0;
-    int16_t targetVy_ = 0;
+    int16_t targetVx_    = 0;
+    int16_t targetVy_    = 0;
     int16_t targetOmega_ = 0;
-    float rampedVx_ = 0.0f;
-    float rampedVy_ = 0.0f;
-    float rampedOmega_ = 0.0f;
+    float   rampedVx_    = 0.0f;
+    float   rampedVy_    = 0.0f;
+    float   rampedOmega_ = 0.0f;
 
-    float integral_[4]{0, 0, 0, 0};
+    float   integral_[4]{0, 0, 0, 0};
     int16_t cmdPwm_[4]{0, 0, 0, 0};
-    int8_t encSign_[4]{1, 1, 1, 1};
+    int8_t  encSign_[4]{1, 1, 1, 1};
     uint8_t invertVotes_[4]{0, 0, 0, 0};
     uint8_t encHealthScore_[4]{0, 0, 0, 0};
-    bool encAlive_[4]{false, false, false, false};
+    bool    encAlive_[4]{false, false, false, false};
     uint8_t buzzerPending_ = 0;
 
-    bool diagActive_ = false;
-    int diagStep_ = 0;
+    bool          diagActive_   = false;
+    int           diagStep_     = 0;
     unsigned long diagStepAtMs_ = 0;
-    int16_t diagPeakRpm_[4]{0, 0, 0, 0};
+    int16_t       diagPeakRpm_[4]{0, 0, 0, 0};
 
     PacketParser<MotionFeedbackPacket, 0xBB, 0x66> feedbackParser_;
-    MotionFeedbackPacket feedback_{};
-    unsigned long lastFeedbackMs_ = 0;
-    unsigned long lastTickMs_ = 0;
+    MotionFeedbackPacket                           feedback_{};
+    unsigned long                                  lastFeedbackMs_ = 0;
+    unsigned long                                  lastTickMs_     = 0;
 };

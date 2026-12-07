@@ -41,13 +41,10 @@ constexpr uint8_t UART_RX = 17; // GP17 RX <- Brain GPIO43 TX
 
 constexpr uint8_t BUZZER = 22; // Onboard piezo buzzer
 
-constexpr uint8_t ALL_PINS[] = {
-    MOTOR[0][0], MOTOR[0][1], MOTOR[1][0], MOTOR[1][1],
-    MOTOR[2][0], MOTOR[2][1], MOTOR[3][0], MOTOR[3][1],
-    ENC_A[0], ENC_A[1], ENC_A[2], ENC_A[3],
-    ENC_B[0], ENC_B[1], ENC_B[2], ENC_B[3],
-    SERVO_J1_S1, SERVO_J1_S2, SERVO_J2, SERVO_J3, SERVO_J4_GRIP,
-    UART_TX, UART_RX, BUZZER};
+constexpr uint8_t ALL_PINS[] = {MOTOR[0][0], MOTOR[0][1], MOTOR[1][0],   MOTOR[1][1], MOTOR[2][0], MOTOR[2][1],
+                                MOTOR[3][0], MOTOR[3][1], ENC_A[0],      ENC_A[1],    ENC_A[2],    ENC_A[3],
+                                ENC_B[0],    ENC_B[1],    ENC_B[2],      ENC_B[3],    SERVO_J1_S1, SERVO_J1_S2,
+                                SERVO_J2,    SERVO_J3,    SERVO_J4_GRIP, UART_TX,     UART_RX,     BUZZER};
 
 constexpr bool allPinsUnique()
 {

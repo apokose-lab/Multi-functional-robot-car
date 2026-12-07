@@ -23,42 +23,49 @@
 // =============================================================================
 // 1. HARDWARE PIN DEFINITIONS
 // =============================================================================
-constexpr int UART_RX_PIN  = 44; // GP16 (TX) on Cytron Motion 2350 Pro
-constexpr int UART_TX_PIN  = 43; // GP17 (RX) on Cytron Motion 2350 Pro
-constexpr int LIDAR_RX_PIN = 16; // RPLIDAR C1 TX -> ESP32 RX
-constexpr int LIDAR_TX_PIN = 15; // RPLIDAR C1 RX -> ESP32 TX
-constexpr uint8_t BUZZER_PIN = 11;
+constexpr int     UART_RX_PIN  = 44; // GP16 (TX) on Cytron Motion 2350 Pro
+constexpr int     UART_TX_PIN  = 43; // GP17 (RX) on Cytron Motion 2350 Pro
+constexpr int     LIDAR_RX_PIN = 16; // RPLIDAR C1 TX -> ESP32 RX
+constexpr int     LIDAR_TX_PIN = 15; // RPLIDAR C1 RX -> ESP32 TX
+constexpr uint8_t BUZZER_PIN   = 11;
 
 HardwareSerial MotionSerial(1);
 HardwareSerial LidarSerial(2);
 
 SmartWheelController wheels;
-FastUdpLink netLink;
+FastUdpLink          netLink;
 
-AsyncUltrasonicArray ultrasonics(
-    {9, 6, 5.0f},  // Front: TRIG=9, ECHO=6, inset=5mm
-    {4, 5, 8.0f},  // Left:  TRIG=4, ECHO=5, inset=8mm
-    {8, 10, 8.0f}  // Right: TRIG=8, ECHO=10, inset=8mm
+AsyncUltrasonicArray ultrasonics({9, 6, 5.0f}, // Front: TRIG=9, ECHO=6, inset=5mm
+                                 {4, 5, 8.0f}, // Left:  TRIG=4, ECHO=5, inset=8mm
+                                 {8, 10, 8.0f} // Right: TRIG=8, ECHO=10, inset=8mm
 );
 
 // =============================================================================
 // 2. RPLIDAR C1 NON-BLOCKING DRIVER & SECTOR ACCUMULATOR
 // =============================================================================
-constexpr LidarChassisGeometry DEFAULT_CHASSIS{RobotConstants::CHASSIS_LENGTH_MM, RobotConstants::CHASSIS_WIDTH_MM,
-                                               30.0f, 0.0f, 0.0f, 0.0f};
+constexpr LidarChassisGeometry DEFAULT_CHASSIS{
+    RobotConstants::CHASSIS_LENGTH_MM, RobotConstants::CHASSIS_WIDTH_MM, 30.0f, 0.0f, 0.0f, 0.0f};
 
-enum class LidarPhase : uint8_t { Boot, StopDelay, Health, MotorDelay, Scan, Fault };
+enum class LidarPhase : uint8_t
+{
+    Boot,
+    StopDelay,
+    Health,
+    MotorDelay,
+    Scan,
+    Fault
+};
 
-static LidarPhase lidarPhase = LidarPhase::Boot;
-static unsigned long lidarPhaseAt = 0;
-static ScanReceiver scanReceiver;
-static HealthReplyReceiver healthReceiver;
+static LidarPhase             lidarPhase   = LidarPhase::Boot;
+static unsigned long          lidarPhaseAt = 0;
+static ScanReceiver           scanReceiver;
+static HealthReplyReceiver    healthReceiver;
 static LidarSectorAccumulator lidarSectors{DEFAULT_CHASSIS};
-static LidarSectors latestLidarSectors{};
-static unsigned long lidarLastScanMs = 0;
-static unsigned long lidarLastPointMs = 0;
-static uint16_t lidarHz10 = 0;
-static int lidarHealth = -1;
+static LidarSectors           latestLidarSectors{};
+static unsigned long          lidarLastScanMs  = 0;
+static unsigned long          lidarLastPointMs = 0;
+static uint16_t               lidarHz10        = 0;
+static int                    lidarHealth      = -1;
 
 static void sendLidarCmd(uint8_t cmd)
 {
@@ -69,7 +76,7 @@ static void sendLidarCmd(uint8_t cmd)
 static void startC1Motor600Rpm()
 {
     constexpr uint16_t rpm = 600;
-    uint8_t pkt[]{0xA5, 0xA8, 0x02, static_cast<uint8_t>(rpm), static_cast<uint8_t>(rpm >> 8), 0};
+    uint8_t            pkt[]{0xA5, 0xA8, 0x02, static_cast<uint8_t>(rpm), static_cast<uint8_t>(rpm >> 8), 0};
     for (size_t i = 0; i < sizeof(pkt) - 1; ++i) pkt[sizeof(pkt) - 1] ^= pkt[i];
     LidarSerial.write(pkt, sizeof(pkt));
 }
@@ -78,12 +85,12 @@ static void resetLidarStartup(unsigned long now)
 {
     sendLidarCmd(0x25); // STOP
     while (LidarSerial.available() > 0) LidarSerial.read();
-    scanReceiver = {};
-    healthReceiver = {};
+    scanReceiver       = {};
+    healthReceiver     = {};
     latestLidarSectors = {};
-    lidarHz10 = 0;
-    lidarPhase = LidarPhase::StopDelay;
-    lidarPhaseAt = now;
+    lidarHz10          = 0;
+    lidarPhase         = LidarPhase::StopDelay;
+    lidarPhaseAt       = now;
 }
 
 static void updateLidar(unsigned long now)
@@ -98,7 +105,7 @@ static void updateLidar(unsigned long now)
             if (elapsed >= 120)
             {
                 sendLidarCmd(0x52); // GET_HEALTH
-                lidarPhase = LidarPhase::Health;
+                lidarPhase   = LidarPhase::Health;
                 lidarPhaseAt = now;
             }
             break;
@@ -107,8 +114,8 @@ static void updateLidar(unsigned long now)
             {
                 // Match proven C1 fallback: start scan directly even if health reply was missed
                 sendLidarCmd(0x20); // SCAN
-                lidarPhase = LidarPhase::Scan;
-                lidarPhaseAt = now;
+                lidarPhase       = LidarPhase::Scan;
+                lidarPhaseAt     = now;
                 lidarLastPointMs = now;
             }
             break;
@@ -116,8 +123,8 @@ static void updateLidar(unsigned long now)
             if (elapsed >= 120)
             {
                 sendLidarCmd(0x20); // SCAN
-                lidarPhase = LidarPhase::Scan;
-                lidarPhaseAt = now;
+                lidarPhase       = LidarPhase::Scan;
+                lidarPhaseAt     = now;
                 lidarLastPointMs = now;
             }
             break;
@@ -155,13 +162,13 @@ static void updateLidar(unsigned long now)
                 lidarHealth = static_cast<int>(rep.status);
                 if (rep.status == HealthStatus::Error)
                 {
-                    lidarPhase = LidarPhase::Fault;
+                    lidarPhase   = LidarPhase::Fault;
                     lidarPhaseAt = now;
                 }
                 else
                 {
                     startC1Motor600Rpm();
-                    lidarPhase = LidarPhase::MotorDelay;
+                    lidarPhase   = LidarPhase::MotorDelay;
                     lidarPhaseAt = now;
                 }
             }
@@ -214,26 +221,26 @@ enum RobotMode : uint8_t
     MODE_ARM_ACTION   = 4
 };
 
-static RobotMode currentMode = MODE_STOPPED;
+static RobotMode        currentMode = MODE_STOPPED;
 static NetCommandPacket activeCmd{};
-static unsigned long lastCmdMs = 0;
+static unsigned long    lastCmdMs = 0;
 // The PC sends DRIVE packets at 40 Hz (25 ms). 250 ms tolerates about 10 lost packets
 // and stays below the Motion 2350 UART watchdog (350 ms), so the Brain stops first.
 static constexpr unsigned long REMOTE_WATCHDOG_MS = 250;
 
-static uint8_t armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
-static uint8_t pendingArmAction = 0;
-static bool armSawBusy = false;
-static unsigned long armStartedMs = 0;
+static uint8_t       armStatus        = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
+static uint8_t       pendingArmAction = 0;
+static bool          armSawBusy       = false;
+static unsigned long armStartedMs     = 0;
 
 static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
 {
     const uint8_t action = cmd.armAction;
     if (action == 0)
     {
-        armStatus = 0;
+        armStatus        = 0;
         pendingArmAction = 0;
-        armSawBusy = false;
+        armSawBusy       = false;
         if (currentMode == MODE_ARM_ACTION)
         {
             currentMode = MODE_STOPPED;
@@ -248,17 +255,17 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
     }
 
     pendingArmAction = action;
-    armStatus = 1; // BUSY
-    armSawBusy = false;
-    armStartedMs = now;
-    activeCmd = {};
+    armStatus        = 1; // BUSY
+    armSawBusy       = false;
+    armStartedMs     = now;
+    activeCmd        = {};
     wheels.stopImmediate();
     currentMode = MODE_ARM_ACTION;
 
     if (action == 1)
     {
         // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
-        const float distCm = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
+        const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
         const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
         if (heightCm > 0.0f)
         {
@@ -268,12 +275,12 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         {
             wheels.armPick(distCm);
         }
-        Serial.printf(">>> ARM PICK: dist=%.1fcm height=%.1fcm\n",
-                      static_cast<double>(distCm), static_cast<double>(heightCm));
+        Serial.printf(">>> ARM PICK: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
+                      static_cast<double>(heightCm));
     }
     else if (action == 2)
     {
-        const float distCm = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
+        const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
         const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
         if (heightCm > 0.0f)
         {
@@ -283,8 +290,8 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         {
             wheels.armDrop(distCm);
         }
-        Serial.printf(">>> ARM DROP: dist=%.1fcm height=%.1fcm\n",
-                      static_cast<double>(distCm), static_cast<double>(heightCm));
+        Serial.printf(">>> ARM DROP: dist=%.1fcm height=%.1fcm\n", static_cast<double>(distCm),
+                      static_cast<double>(heightCm));
     }
     else if (action == 3)
     {
@@ -313,7 +320,7 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
     }
     else
     {
-        armStatus = 3; // DONE_FAIL
+        armStatus   = 3; // DONE_FAIL
         currentMode = MODE_STOPPED;
     }
 }
@@ -326,8 +333,8 @@ static void updateArmHook(unsigned long now)
     }
 
     const unsigned long elapsed = now - armStartedMs;
-    const ArmState st = wheels.getArmState();
-    const ArmError err = wheels.getArmError();
+    const ArmState      st      = wheels.getArmState();
+    const ArmError      err     = wheels.getArmError();
 
     if (st == ArmState::BUSY)
     {
@@ -336,17 +343,16 @@ static void updateArmHook(unsigned long now)
 
     if (!wheels.isDriverAlive(600) && elapsed >= 600)
     {
-        armStatus = 3; // DONE_FAIL: Motion 2350 driver offline
+        armStatus   = 3; // DONE_FAIL: Motion 2350 driver offline
         currentMode = MODE_STOPPED;
         return;
     }
 
     if (elapsed >= 250 && err != ArmError::NONE && st != ArmState::BUSY)
     {
-        armStatus = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
+        armStatus   = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
         currentMode = MODE_STOPPED;
-        Serial.printf(">>> ARM FAIL: err=%u state=%u\n",
-                      static_cast<unsigned>(err), static_cast<unsigned>(st));
+        Serial.printf(">>> ARM FAIL: err=%u state=%u\n", static_cast<unsigned>(err), static_cast<unsigned>(st));
         return;
     }
 
@@ -361,11 +367,10 @@ static void updateArmHook(unsigned long now)
         {
             ok = ok && (st == ArmState::IDLE);
         }
-        armStatus = ok ? 2 : 3;
+        armStatus   = ok ? 2 : 3;
         currentMode = MODE_STOPPED;
-        Serial.printf(">>> ARM DONE: ok=%d state=%u err=%u (%.1fs)\n",
-                      ok ? 1 : 0, static_cast<unsigned>(st), static_cast<unsigned>(err),
-                      elapsed * 0.001);
+        Serial.printf(">>> ARM DONE: ok=%d state=%u err=%u (%.1fs)\n", ok ? 1 : 0, static_cast<unsigned>(st),
+                      static_cast<unsigned>(err), elapsed * 0.001);
         return;
     }
 
@@ -381,14 +386,14 @@ static void updateArmHook(unsigned long now)
         {
             ok = ok && (st == ArmState::IDLE);
         }
-        armStatus = ok ? 2 : 3;
+        armStatus   = ok ? 2 : 3;
         currentMode = MODE_STOPPED;
         return;
     }
 
     if (elapsed >= 35000)
     {
-        armStatus = 3; // Safety timeout
+        armStatus   = 3; // Safety timeout
         currentMode = MODE_STOPPED;
     }
 }
@@ -407,7 +412,7 @@ static bool isLidarFresh(unsigned long now)
 static DirectionalClearances buildClearances(unsigned long now)
 {
     DirectionalClearances c{};
-    const bool lidarFresh = isLidarFresh(now);
+    const bool            lidarFresh = isLidarFresh(now);
 
     if (lidarFresh)
     {
@@ -428,11 +433,10 @@ static DirectionalClearances buildClearances(unsigned long now)
     const float usF = ultrasonics.clearanceMm(0);
     const float usL = ultrasonics.clearanceMm(1);
     const float usR = ultrasonics.clearanceMm(2);
-    c.frontMm = std::min(c.frontMm, usF);
-    c.leftMm  = std::min(c.leftMm, usL);
-    c.rightMm = std::min(c.rightMm, usR);
-    c.spinMm  = std::min(c.spinMm, sonarSpinGap(
-        usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
+    c.frontMm       = std::min(c.frontMm, usF);
+    c.leftMm        = std::min(c.leftMm, usL);
+    c.rightMm       = std::min(c.rightMm, usR);
+    c.spinMm = std::min(c.spinMm, sonarSpinGap(usF, usL, usR, DEFAULT_CHASSIS.lengthMm, DEFAULT_CHASSIS.widthMm));
     return c;
 }
 
@@ -446,16 +450,16 @@ static DirectionalClearances buildClearances(unsigned long now)
 static void startSerialArmAction(uint8_t action, float distCm, float heightCm, unsigned long now)
 {
     NetCommandPacket cmd{};
-    cmd.cmdType = NET_CMD_ARM;
-    cmd.armAction = action;
+    cmd.cmdType       = NET_CMD_ARM;
+    cmd.armAction     = action;
     cmd.armDistanceMm = (distCm > 0.0f) ? static_cast<int16_t>(std::lround(distCm * 10.0f)) : 0;
-    cmd.armHeightMm = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
+    cmd.armHeightMm   = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
     startArmHook(cmd, now);
 }
 
 void handleSerialCommands(unsigned long now)
 {
-    static char lineBuf[64];
+    static char    lineBuf[64];
     static uint8_t lineLen = 0;
 
     while (Serial.available() > 0)
@@ -466,7 +470,7 @@ void handleSerialCommands(unsigned long now)
         if (c == '\n')
         {
             lineBuf[lineLen] = '\0';
-            lineLen = 0;
+            lineLen          = 0;
 
             String input(lineBuf);
             input.trim();
@@ -493,19 +497,19 @@ void handleSerialCommands(unsigned long now)
             else if (input.startsWith("pick ") || input.startsWith("drop "))
             {
                 const bool isPick = input.startsWith("pick ");
-                String args = input.substring(5);
+                String     args   = input.substring(5);
                 args.trim();
 
-                float distCm = 0.0f;
-                float heightCm = -1.0f;
-                const int sp = args.indexOf(' ');
+                float     distCm   = 0.0f;
+                float     heightCm = -1.0f;
+                const int sp       = args.indexOf(' ');
                 if (sp == -1)
                 {
                     distCm = args.toFloat();
                 }
                 else
                 {
-                    distCm = args.substring(0, sp).toFloat();
+                    distCm   = args.substring(0, sp).toFloat();
                     heightCm = args.substring(sp + 1).toFloat();
                 }
 
@@ -532,10 +536,10 @@ void handleSerialCommands(unsigned long now)
             {
                 wheels.stopImmediate();
                 wheels.armStop();
-                armStatus = 0;
+                armStatus        = 0;
                 pendingArmAction = 0;
-                armSawBusy = false;
-                currentMode = MODE_STOPPED;
+                armSawBusy       = false;
+                currentMode      = MODE_STOPPED;
                 Serial.println(">>> DRIVE & ARM STOP sent");
             }
             else if (input == "off")
@@ -544,8 +548,8 @@ void handleSerialCommands(unsigned long now)
             }
             else if (input.indexOf(':') != -1)
             {
-                const int sep = input.indexOf(':');
-                const int id = input.substring(0, sep).toInt();
+                const int   sep   = input.indexOf(':');
+                const int   id    = input.substring(0, sep).toInt();
                 const float angle = input.substring(sep + 1).toFloat();
                 if (id >= 1 && id <= 4)
                 {
@@ -566,14 +570,14 @@ void handleSerialCommands(unsigned long now)
 // =============================================================================
 // 4. SETUP & MAIN REAL-TIME LOOP
 // =============================================================================
-static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
-                           const DirectionalClearances& c, bool closeApproach, bool lidarStale)
+static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega, const DirectionalClearances& c, bool closeApproach,
+                           bool lidarStale)
 {
     applyProximitySlowdown(vx, vy, c, closeApproach);
     const uint8_t bits = evaluateDirectionalSafety(vx, vy, omega, c, closeApproach);
-    const bool bx = (bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
-    const bool by = (bits & (SAFETY_BLOCK_LEFT  | SAFETY_BLOCK_RIGHT)) != 0;
-    const bool bs = (bits & SAFETY_BLOCK_SPIN) != 0;
+    const bool    bx   = (bits & (SAFETY_BLOCK_FRONT | SAFETY_BLOCK_BACK)) != 0;
+    const bool    by   = (bits & (SAFETY_BLOCK_LEFT | SAFETY_BLOCK_RIGHT)) != 0;
+    const bool    bs   = (bits & SAFETY_BLOCK_SPIN) != 0;
 
     if (bx) vx = 0;
     if (by) vy = 0;
@@ -584,10 +588,14 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
         // Skipped while LiDAR is stale, because back/spin clearances are then placeholders, not measurements.
         if (!lidarStale && vx == 0 && vy == 0)
         {
-            if (c.frontMm <= 60.0f && c.backMm > 220.0f)       vx = -65;
-            else if (c.backMm <= 60.0f && c.frontMm > 220.0f)  vx =  65;
-            else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)  vy = -68;
-            else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)  vy =  68;
+            if (c.frontMm <= 60.0f && c.backMm > 220.0f)
+                vx = -65;
+            else if (c.backMm <= 60.0f && c.frontMm > 220.0f)
+                vx = 65;
+            else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)
+                vy = -68;
+            else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)
+                vy = 68;
         }
     }
     if (lidarStale)
@@ -623,7 +631,7 @@ void setup()
         tone(BUZZER_PIN, 2200, 45);
     }
 
-    lidarPhase = LidarPhase::Boot;
+    lidarPhase   = LidarPhase::Boot;
     lidarPhaseAt = millis();
 
     Serial.println("============================================================");
@@ -659,12 +667,12 @@ void loop()
                 if (currentMode == MODE_ARM_ACTION)
                 {
                     wheels.armStop();
-                    armStatus = 0;
+                    armStatus        = 0;
                     pendingArmAction = 0;
-                    armSawBusy = false;
+                    armSawBusy       = false;
                 }
                 currentMode = MODE_STOPPED;
-                activeCmd = {};
+                activeCmd   = {};
                 wheels.stopImmediate();
                 break;
             case NET_CMD_WHEEL_DIAG:
@@ -692,9 +700,9 @@ void loop()
     handleSerialCommands(now);
 
     // 3. Evaluate directional safety & apply smooth anti-brownout wheel control
-    const DirectionalClearances clearances = buildClearances(now);
-    const bool lidarStale = !isLidarFresh(now);
-    uint8_t safetyFlags = SAFETY_CLEAR;
+    const DirectionalClearances clearances  = buildClearances(now);
+    const bool                  lidarStale  = !isLidarFresh(now);
+    uint8_t                     safetyFlags = SAFETY_CLEAR;
 
     updateArmHook(now);
 
@@ -716,15 +724,14 @@ void loop()
         {
             const bool closeApproach = (activeCmd.flags & NET_FLAG_CLOSE_APPROACH) != 0;
 
-            int16_t safeVx = activeCmd.vx;
-            int16_t safeVy = activeCmd.vy;
+            int16_t safeVx    = activeCmd.vx;
+            int16_t safeVy    = activeCmd.vy;
             int16_t safeOmega = activeCmd.omega;
 
             safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach, lidarStale);
 
-            const auto pidMode = activeCmd.pidMode <= 2
-                ? static_cast<PidControlMode>(activeCmd.pidMode)
-                : PidControlMode::OPEN_LOOP_RAMPED;
+            const auto pidMode = activeCmd.pidMode <= 2 ? static_cast<PidControlMode>(activeCmd.pidMode)
+                                                        : PidControlMode::OPEN_LOOP_RAMPED;
             wheels.setTarget(safeVx, safeVy, safeOmega, pidMode);
         }
     }
@@ -734,8 +741,10 @@ void loop()
         if (clearances.frontMm > 220.0f)
         {
             vx = 100;
-            if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f) vy = -55;
-            else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f) vy = 55;
+            if (clearances.leftMm < 260.0f && clearances.rightMm > 320.0f)
+                vy = -55;
+            else if (clearances.rightMm < 260.0f && clearances.leftMm > 320.0f)
+                vy = 55;
         }
         else if (std::max(clearances.leftMm, clearances.rightMm) > 320.0f)
             vy = clearances.leftMm >= clearances.rightMm ? 72 : -72;
@@ -758,10 +767,10 @@ void loop()
     {
         lastTelemetryMs = now;
         NetTelemetryPacket tel{};
-        tel.robotState = static_cast<uint8_t>(currentMode);
-        tel.uptimeMs = now;
+        tel.robotState  = static_cast<uint8_t>(currentMode);
+        tel.uptimeMs    = now;
         tel.safetyFlags = safetyFlags | (lidarStale ? SAFETY_LIDAR_STALE : 0);
-        tel.pidMode = static_cast<uint8_t>(wheels.mode());
+        tel.pidMode     = static_cast<uint8_t>(wheels.mode());
         tel.driverAlive = wheels.isDriverAlive() ? 1 : 0;
         for (int i = 0; i < 4; ++i)
         {
@@ -772,15 +781,15 @@ void loop()
         for (int i = 0; i < 3; ++i)
         {
             const float u = ultrasonics.clearanceMm(i);
-            tel.usMm[i] = static_cast<uint16_t>(constrain(std::lround(u), 0L, 2000L));
+            tel.usMm[i]   = static_cast<uint16_t>(constrain(std::lround(u), 0L, 2000L));
         }
         tel.lidarSectorMm[0] = static_cast<uint16_t>(constrain(std::lround(clearances.frontMm), 0L, 9999L));
-        tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm),  0L, 9999L));
-        tel.lidarSectorMm[2] = static_cast<uint16_t>(constrain(std::lround(clearances.leftMm),  0L, 9999L));
+        tel.lidarSectorMm[1] = static_cast<uint16_t>(constrain(std::lround(clearances.backMm), 0L, 9999L));
+        tel.lidarSectorMm[2] = static_cast<uint16_t>(constrain(std::lround(clearances.leftMm), 0L, 9999L));
         tel.lidarSectorMm[3] = static_cast<uint16_t>(constrain(std::lround(clearances.rightMm), 0L, 9999L));
-        tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm),  0L, 9999L));
-        tel.lidarHz10 = lidarHz10;
-        tel.armStatus = armStatus;
+        tel.lidarSectorMm[4] = static_cast<uint16_t>(constrain(std::lround(clearances.spinMm), 0L, 9999L));
+        tel.lidarHz10        = lidarHz10;
+        tel.armStatus        = armStatus;
         netLink.sendTelemetry(tel);
     }
 
@@ -789,17 +798,13 @@ void loop()
     if (now - lastPrintMs >= 1500)
     {
         lastPrintMs = now;
-        Serial.printf("[Mode=%u Safety=0x%02X Rst=%d] Clear(mm) F=%.0f B=%.0f L=%.0f R=%.0f | PWM=[%d,%d,%d,%d] RPM=[%d,%d,%d,%d] | LiDAR=%.1fHz",
-                      static_cast<unsigned>(currentMode), safetyFlags,
-                      static_cast<int>(esp_reset_reason()),
-                      static_cast<double>(clearances.frontMm),
-                      static_cast<double>(clearances.backMm),
-                      static_cast<double>(clearances.leftMm),
-                      static_cast<double>(clearances.rightMm),
-                      wheels.appliedPwm(0), wheels.appliedPwm(1),
-                      wheels.appliedPwm(2), wheels.appliedPwm(3),
-                      wheels.correctedRpm(0), wheels.correctedRpm(1),
-                      wheels.correctedRpm(2), wheels.correctedRpm(3),
+        Serial.printf("[Mode=%u Safety=0x%02X Rst=%d] Clear(mm) F=%.0f B=%.0f L=%.0f R=%.0f | PWM=[%d,%d,%d,%d] "
+                      "RPM=[%d,%d,%d,%d] | LiDAR=%.1fHz",
+                      static_cast<unsigned>(currentMode), safetyFlags, static_cast<int>(esp_reset_reason()),
+                      static_cast<double>(clearances.frontMm), static_cast<double>(clearances.backMm),
+                      static_cast<double>(clearances.leftMm), static_cast<double>(clearances.rightMm),
+                      wheels.appliedPwm(0), wheels.appliedPwm(1), wheels.appliedPwm(2), wheels.appliedPwm(3),
+                      wheels.correctedRpm(0), wheels.correctedRpm(1), wheels.correctedRpm(2), wheels.correctedRpm(3),
                       lidarHz10 * 0.1);
         netLink.printStatus();
         Serial.println();

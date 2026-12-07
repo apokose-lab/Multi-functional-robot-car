@@ -35,11 +35,11 @@ enum NetCmdFlags : uint8_t
 // PC -> Brain ('R','C').
 struct NetCommandPacket
 {
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'C';
+    uint8_t  magic0  = 'R';
+    uint8_t  magic1  = 'C';
     uint8_t  version = 2;
     uint8_t  cmdType = 0; // NetCmdType
-    uint32_t seq = 0;
+    uint32_t seq     = 0;
     // DRIVE uses vx/vy; ARM uses the same two bytes as distance/height in mm.
     union
     {
@@ -51,28 +51,28 @@ struct NetCommandPacket
         int16_t vy = 0;
         int16_t armHeightMm;
     };
-    int16_t  omega = 0;
-    uint8_t  pidMode = 0;
-    uint8_t  flags = 0; // NetCmdFlags
-    int16_t  lidarOffsetDeg10 = 0;
+    int16_t omega            = 0;
+    uint8_t pidMode          = 0;
+    uint8_t flags            = 0; // NetCmdFlags
+    int16_t lidarOffsetDeg10 = 0;
     // 0=CLEAR, 1=PICK, 2=DROP, 3=PARK, 4=OPEN, 5=CLOSE, 6=READY, 7=RELAX
-    uint8_t  armAction = 0;
-    uint8_t  checksum = 0;
+    uint8_t armAction = 0;
+    uint8_t checksum  = 0;
 };
 
 // Brain -> PC ('R','T'), 25 Hz.
 struct NetTelemetryPacket
 {
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'T';
-    uint8_t  version = 2;
-    uint8_t  robotState = 0;
-    uint32_t seqAck = 0;
-    uint32_t uptimeMs = 0;
+    uint8_t  magic0      = 'R';
+    uint8_t  magic1      = 'T';
+    uint8_t  version     = 2;
+    uint8_t  robotState  = 0;
+    uint32_t seqAck      = 0;
+    uint32_t uptimeMs    = 0;
     uint8_t  safetyFlags = 0; // SafetyBlockBits (lib/Safety/ObstacleAvoidance.h)
-    uint8_t  pidMode = 0;
+    uint8_t  pidMode     = 0;
     uint8_t  driverAlive = 0;
-    int8_t   wifiRssi = 0;
+    int8_t   wifiRssi    = 0;
     int16_t  wheelRpm[4]{};
     int16_t  wheelPwm[4]{};
     int8_t   encSign[4]{1, 1, 1, 1};
@@ -80,7 +80,7 @@ struct NetTelemetryPacket
     uint16_t lidarSectorMm[5]{};
     uint16_t lidarHz10 = 0;
     uint8_t  armStatus = 0; // 0=IDLE, 1=BUSY, 2=DONE_OK, 3=DONE_FAIL
-    uint8_t  checksum = 0;
+    uint8_t  checksum  = 0;
 };
 
 // One LiDAR point inside a scan chunk.
@@ -94,16 +94,16 @@ struct PackedScanSample
 // The checksum covers the header (with checksum = 0) and all samples.
 struct NetScanChunkHeader
 {
-    uint8_t  magic0 = 'R';
-    uint8_t  magic1 = 'S';
-    uint8_t  chunkIndex = 0;
-    uint8_t  chunkCount = 1;
-    uint32_t scanId = 0;
+    uint8_t  magic0      = 'R';
+    uint8_t  magic1      = 'S';
+    uint8_t  chunkIndex  = 0;
+    uint8_t  chunkCount  = 1;
+    uint32_t scanId      = 0;
     uint32_t scanStartMs = 0;
-    uint32_t scanEndMs = 0;
-    uint16_t pointCount = 0;
-    uint8_t  reserved = 0;
-    uint8_t  checksum = 0;
+    uint32_t scanEndMs   = 0;
+    uint16_t pointCount  = 0;
+    uint8_t  reserved    = 0;
+    uint8_t  checksum    = 0;
 };
 
 #pragma pack(pop)

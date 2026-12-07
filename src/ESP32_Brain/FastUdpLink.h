@@ -7,7 +7,8 @@
 #if __has_include(<RobotSecrets.h>)
 #include <RobotSecrets.h>
 #else
-#error "Missing lib/RobotSecrets/RobotSecrets.h: copy lib/RobotSecrets/RobotSecrets.example.h to RobotSecrets.h and fill in the Wi-Fi credentials"
+#error                                                                                                                 \
+    "Missing lib/RobotSecrets/RobotSecrets.h: copy lib/RobotSecrets/RobotSecrets.example.h to RobotSecrets.h and fill in the Wi-Fi credentials"
 #endif
 
 #include <cmath>
@@ -20,9 +21,9 @@
 class FastUdpLink
 {
 public:
-    static constexpr uint16_t UDP_PORT = 8888;
-    static constexpr size_t MAX_SCAN_POINTS = 900;
-    static constexpr size_t MAX_CHUNK_POINTS = 220;
+    static constexpr uint16_t UDP_PORT         = 8888;
+    static constexpr size_t   MAX_SCAN_POINTS  = 900;
+    static constexpr size_t   MAX_CHUNK_POINTS = 220;
 
     // Credentials come from the untracked RobotSecrets.h (see RobotSecrets.example.h).
     static constexpr const char* STA_SSID = RobotSecrets::WIFI_STA_SSID;
@@ -52,28 +53,28 @@ public:
     void printStatus() const;
 
 private:
-    WiFiUDP udp_;
-    bool udpStarted_ = false;
-    bool everConnectedSta_ = false;
-    bool apFallbackStarted_ = false;
-    unsigned long bootMs_ = 0;
+    WiFiUDP       udp_;
+    bool          udpStarted_        = false;
+    bool          everConnectedSta_  = false;
+    bool          apFallbackStarted_ = false;
+    unsigned long bootMs_            = 0;
 
-    bool hasPeer_ = false;
-    IPAddress peerIp_;
-    uint16_t peerPort_ = 0;
+    bool          hasPeer_ = false;
+    IPAddress     peerIp_;
+    uint16_t      peerPort_       = 0;
     unsigned long lastPeerSeenMs_ = 0;
-    uint32_t lastSeqAck_ = 0;
+    uint32_t      lastSeqAck_     = 0;
 
     PackedScanSample scanBuf_[2][MAX_SCAN_POINTS]{};
-    uint8_t activeBufIdx_ = 0;
-    size_t count_ = 0;
-    bool sync_ = false;
-    uint32_t scanId_ = 0;
-    unsigned long scanStartMs_ = 0;
+    uint8_t          activeBufIdx_ = 0;
+    size_t           count_        = 0;
+    bool             sync_         = false;
+    uint32_t         scanId_       = 0;
+    unsigned long    scanStartMs_  = 0;
 
-    bool hasReadyScan_ = false;
-    uint32_t readyId_ = 0;
+    bool     hasReadyScan_ = false;
+    uint32_t readyId_      = 0;
     uint32_t readyStartMs_ = 0;
-    uint32_t readyEndMs_ = 0;
-    size_t readyCount_ = 0;
+    uint32_t readyEndMs_   = 0;
+    size_t   readyCount_   = 0;
 };

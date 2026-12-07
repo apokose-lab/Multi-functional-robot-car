@@ -9,11 +9,11 @@ struct LidarSectors
     // Clearances measured outward from the physical chassis edges (mm).
     // If no LiDAR ray hits inside a sector during a valid rotation, it defaults to OPEN_MM (clear),
     // NEVER to "unknown/blocked"!
-    float frontMm = OPEN_MM;
-    float backMm = OPEN_MM;
-    float leftMm = OPEN_MM;
-    float rightMm = OPEN_MM;
-    float spinMm = OPEN_MM; // Clearance outside the spinning corner circle of the chassis
+    float        frontMm     = OPEN_MM;
+    float        backMm      = OPEN_MM;
+    float        leftMm      = OPEN_MM;
+    float        rightMm     = OPEN_MM;
+    float        spinMm      = OPEN_MM; // Clearance outside the spinning corner circle of the chassis
     unsigned int validPoints = 0;
 };
 
@@ -31,12 +31,12 @@ class LidarSectorAccumulator
 {
 public:
     explicit LidarSectorAccumulator(LidarChassisGeometry geometry);
-    void setForwardAngleDeg(float deg) { geometry.forwardAngleDeg = deg; }
+    void  setForwardAngleDeg(float deg) { geometry.forwardAngleDeg = deg; }
     float forwardAngleDeg() const { return geometry.forwardAngleDeg; }
-    bool push(const ScanPoint& point, LidarSectors& completed);
+    bool  push(const ScanPoint& point, LidarSectors& completed);
 
 private:
     LidarChassisGeometry geometry;
-    bool collecting = false;
-    LidarSectors current{};
+    bool                 collecting = false;
+    LidarSectors         current{};
 };

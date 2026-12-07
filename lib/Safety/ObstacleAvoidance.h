@@ -17,7 +17,8 @@ enum SafetyBlockBits : uint8_t
     SAFETY_BLOCK_LEFT  = 1 << 2,
     SAFETY_BLOCK_RIGHT = 1 << 3,
     SAFETY_BLOCK_SPIN  = 1 << 4,
-    SAFETY_LIDAR_STALE = 1 << 5  // Set by the Brain when no LiDAR scan arrived recently; not returned by evaluateDirectionalSafety()
+    SAFETY_LIDAR_STALE =
+        1 << 5 // Set by the Brain when no LiDAR scan arrived recently; not returned by evaluateDirectionalSafety()
 };
 
 struct DirectionalClearances
@@ -32,13 +33,12 @@ struct DirectionalClearances
 // Convert edge gaps from face-mounted sonar to distance beyond the swept corner circle.
 inline float sonarSpinGap(float front, float left, float right, float length, float width)
 {
-    const float radius = std::hypot(length * 0.5f, width * 0.5f);
+    const float radius  = std::hypot(length * 0.5f, width * 0.5f);
     const float nearest = std::min(length * 0.5f + front, width * 0.5f + std::min(left, right));
     return std::max(0.0f, nearest - radius);
 }
 
-inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
-                                   const DirectionalClearances& c,
+inline void applyProximitySlowdown(int16_t& vx, int16_t& vy, const DirectionalClearances& c,
                                    bool closeApproachMode = false)
 {
     if (closeApproachMode) return;
@@ -47,13 +47,15 @@ inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
     // Linear deceleration zone ahead (stop distance .. slowdown start) so the robot slows before stopping
     if (vx > 0 && c.frontMm > SAFETY_FRONT_STOP_MM && c.frontMm < SAFETY_FRONT_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.frontMm - SAFETY_FRONT_STOP_MM) / (SAFETY_FRONT_SLOWDOWN_START_MM - SAFETY_FRONT_STOP_MM);
+        const float ratio =
+            (c.frontMm - SAFETY_FRONT_STOP_MM) / (SAFETY_FRONT_SLOWDOWN_START_MM - SAFETY_FRONT_STOP_MM);
         const int16_t cap = static_cast<int16_t>(50.0f + ratio * 125.0f);
         if (vx > cap) vx = cap;
     }
     else if (vx < 0 && c.backMm > SAFETY_BACK_STOP_MM && c.backMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.backMm - SAFETY_BACK_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_BACK_STOP_MM);
+        const float ratio =
+            (c.backMm - SAFETY_BACK_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_BACK_STOP_MM);
         const int16_t cap = static_cast<int16_t>(50.0f + ratio * 115.0f);
         if (-vx > cap) vx = -cap;
     }
@@ -66,20 +68,21 @@ inline void applyProximitySlowdown(int16_t& vx, int16_t& vy,
 
     if (vy > 0 && c.leftMm > SAFETY_SIDE_STOP_MM && c.leftMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.leftMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
+        const float ratio =
+            (c.leftMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
         const int16_t cap = static_cast<int16_t>(55.0f + ratio * 115.0f);
         if (vy > cap) vy = cap;
     }
     else if (vy < 0 && c.rightMm > SAFETY_SIDE_STOP_MM && c.rightMm < SAFETY_REAR_SIDE_SLOWDOWN_START_MM)
     {
-        const float ratio = (c.rightMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
+        const float ratio =
+            (c.rightMm - SAFETY_SIDE_STOP_MM) / (SAFETY_REAR_SIDE_SLOWDOWN_START_MM - SAFETY_SIDE_STOP_MM);
         const int16_t cap = static_cast<int16_t>(55.0f + ratio * 115.0f);
         if (-vy > cap) vy = -cap;
     }
 }
 
-inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega,
-                                         const DirectionalClearances& c,
+inline uint8_t evaluateDirectionalSafety(int16_t vx, int16_t vy, int16_t omega, const DirectionalClearances& c,
                                          bool closeApproachMode = false)
 {
     using namespace RobotConstants;

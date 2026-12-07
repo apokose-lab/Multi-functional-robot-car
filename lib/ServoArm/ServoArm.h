@@ -31,51 +31,54 @@
  *        All lengths are in centimeters (cm) and angles are in degrees.
  *        Edit default values here or modify at runtime via arm.config().
  */
-struct ArmGeometryConfig {
+struct ArmGeometryConfig
+{
     // Physical link lengths (pivot-to-pivot straight-line distances, in cm)
-    float l1Cm                 = 9.8f;   // J1 pivot to J2 pivot (98 mm)
-    float l2Cm                 = 7.0f;   // J2 pivot to J3 pivot (70 mm)
-    float l3Cm                 = 12.0f;  // J3 pivot to gripper grasping center (120 mm)
+    float l1Cm = 9.8f;  // J1 pivot to J2 pivot (98 mm)
+    float l2Cm = 7.0f;  // J2 pivot to J3 pivot (70 mm)
+    float l3Cm = 12.0f; // J3 pivot to gripper grasping center (120 mm)
 
     // Mounting offsets relative to ground and front ultrasonic sensor (in cm)
-    float zBaseCm              = 7.2f;   // Height from floor up to J1 pivot axis (72 mm)
-    float xOffsetCm            = 5.0f;   // Horizontal offset from J1 pivot to front US face (J1 is 5 cm behind US)
-                                         // Formula: x_from_J1 = sensorDistanceCm + xOffsetCm
-                                         // (+value if front US is ahead of J1, -value if behind)
+    float zBaseCm   = 7.2f; // Height from floor up to J1 pivot axis (72 mm)
+    float xOffsetCm = 5.0f; // Horizontal offset from J1 pivot to front US face (J1 is 5 cm behind US)
+                            // Formula: x_from_J1 = sensorDistanceCm + xOffsetCm
+                            // (+value if front US is ahead of J1, -value if behind)
 
     // Default grasping target parameters
-    float defaultPickHeightCm  = 3.0f;   // Default object grasp height above floor when height <= 0 (30 mm)
-    float approachFromVertDeg  = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
-                                         // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
-    float pitchSearchWindowDeg = 25.0f;  // Fallback +/- pitch search window if exact angle exceeds a joint limit
-    float hoverLiftJ1Deg       = 18.0f;  // J1 upward lift (deg) above target before descending / after grasping
-    float minJointClearanceCm  = 1.5f;   // Minimum allowed height of J2/J3 joints above ground during IK
+    float defaultPickHeightCm = 3.0f;   // Default object grasp height above floor when height <= 0 (30 mm)
+    float approachFromVertDeg = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
+                                        // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
+    float pitchSearchWindowDeg = 25.0f; // Fallback +/- pitch search window if exact angle exceeds a joint limit
+    float hoverLiftJ1Deg       = 18.0f; // J1 upward lift (deg) above target before descending / after grasping
+    float minJointClearanceCm  = 1.5f;  // Minimum allowed height of J2/J3 joints above ground during IK
 
     // Mechanical fine-tuning angle offsets (degrees added to IK-solved servo angles)
-    float j1OffsetDeg          = 0.0f;
-    float j2OffsetDeg          = 0.0f;
-    float j3OffsetDeg          = 0.0f;
+    float j1OffsetDeg = 0.0f;
+    float j2OffsetDeg = 0.0f;
+    float j3OffsetDeg = 0.0f;
 
     // Carry (rest-while-holding) pose after PICK completes (matches PARK so J1..J3 auto-release)
-    float carryJ1Deg           = 40.0f;
-    float carryJ2Deg           = 170.0f;
-    float carryJ3Deg           = 0.0f;
+    float carryJ1Deg = 40.0f;
+    float carryJ2Deg = 170.0f;
+    float carryJ3Deg = 0.0f;
 };
 
 /**
  * @brief Output of the 2D Inverse Kinematics solver.
  */
-struct ArmIKSolution {
-    bool  reachable    = false;
-    float j1Deg        = 90.0f;   // Solved servo angle for J1 (Base)
-    float j2Deg        = 90.0f;   // Solved servo angle for J2 (Elbow)
-    float j3Deg        = 90.0f;   // Solved servo angle for J3 (Wrist)
-    float usedPhiDeg   = -60.0f;  // Actual gripper pitch angle (CCW from +X horizontal)
-    float targetXCm    = 0.0f;    // Resolved horizontal distance from J1 pivot (cm)
-    float targetZCm    = 0.0f;    // Resolved height above floor (cm)
+struct ArmIKSolution
+{
+    bool  reachable  = false;
+    float j1Deg      = 90.0f;  // Solved servo angle for J1 (Base)
+    float j2Deg      = 90.0f;  // Solved servo angle for J2 (Elbow)
+    float j3Deg      = 90.0f;  // Solved servo angle for J3 (Wrist)
+    float usedPhiDeg = -60.0f; // Actual gripper pitch angle (CCW from +X horizontal)
+    float targetXCm  = 0.0f;   // Resolved horizontal distance from J1 pivot (cm)
+    float targetZCm  = 0.0f;   // Resolved height above floor (cm)
 };
 
-class ServoArm {
+class ServoArm
+{
 public:
     // =========================================================================
     // 1. Hardware Pin Assignments (Cytron Motion 2350 Pro Servo Ports 1..5)
@@ -105,10 +108,10 @@ public:
     static constexpr float READY_J2 = 90.0f;
     static constexpr float READY_J3 = 90.0f;
 
-    static constexpr float PARK_J1  = 40.0f;
-    static constexpr float PARK_J2  = 170.0f;
-    static constexpr float PARK_J3  = 0.0f;      // Folded rest angle for J3 wrist
-    static constexpr float PARK_J4  = GRIP_OPEN; // Open & relaxed
+    static constexpr float PARK_J1 = 40.0f;
+    static constexpr float PARK_J2 = 170.0f;
+    static constexpr float PARK_J3 = 0.0f;      // Folded rest angle for J3 wrist
+    static constexpr float PARK_J4 = GRIP_OPEN; // Open & relaxed
 
     // Anti-vibration & smooth-motion timing constants
     static constexpr uint32_t UPDATE_INTERVAL_MS    = 20;   // 50Hz non-blocking update tick
@@ -144,7 +147,7 @@ public:
     /**
      * @brief Access mutable arm geometry & IK calibration config.
      */
-    ArmGeometryConfig& config() { return config_; }
+    ArmGeometryConfig&       config() { return config_; }
     const ArmGeometryConfig& config() const { return config_; }
 
     /**
@@ -212,24 +215,23 @@ public:
      * @brief Returns true when it is safe for the Mecanum drivetrain wheels to drive
      *        (only when arm is safely parked in IDLE or HOLDING).
      */
-    bool canDriveWheels() const {
-        return state_ == ArmState::IDLE || state_ == ArmState::HOLDING;
-    }
+    bool canDriveWheels() const { return state_ == ArmState::IDLE || state_ == ArmState::HOLDING; }
 
-    bool isBusy() const { return state_ == ArmState::BUSY; }
+    bool  isBusy() const { return state_ == ArmState::BUSY; }
     float getJointAngle(uint8_t idx) const { return (idx < NUM_JOINTS) ? joints_[idx].currAngle : 0.0f; }
-    bool isJointAttached(uint8_t idx) const { return (idx < NUM_JOINTS) ? joints_[idx].isAttached : false; }
+    bool  isJointAttached(uint8_t idx) const { return (idx < NUM_JOINTS) ? joints_[idx].isAttached : false; }
 
 private:
-    struct Joint {
+    struct Joint
+    {
         float    minAngle;
         float    maxAngle;
-        float    releaseAngle;      // Resting angle where PWM automatically turns off
-        float    currAngle;         // Current tracked angle (no physical feedback)
+        float    releaseAngle; // Resting angle where PWM automatically turns off
+        float    currAngle;    // Current tracked angle (no physical feedback)
         float    moveStartAngle;
         float    targetAngle;
-        uint32_t normalSpeedMs;     // Normal travel speed (ms/deg)
-        uint32_t wakeSpeedMs;       // Slower speed for first move out of relaxed state
+        uint32_t normalSpeedMs; // Normal travel speed (ms/deg)
+        uint32_t wakeSpeedMs;   // Slower speed for first move out of relaxed state
         uint32_t moveStartTime;
         uint32_t moveDuration;
         bool     isAttached;
@@ -239,25 +241,26 @@ private:
         uint32_t releaseStartTime;
     };
 
-    struct QueueItem {
+    struct QueueItem
+    {
         uint8_t idx;
         float   target;
     };
 
     // RP2350 Native Hardware PWM HAL
-    void halInitSlice(uint8_t slice);
-    void halInitPin(uint8_t pin);
-    void halInitAll();
-    void halWriteJoint(uint8_t idx, float angle);
-    void halEnableJoint(uint8_t idx);
-    void halDisableJoint(uint8_t idx);
+    void         halInitSlice(uint8_t slice);
+    void         halInitPin(uint8_t pin);
+    void         halInitAll();
+    void         halWriteJoint(uint8_t idx, float angle);
+    void         halEnableJoint(uint8_t idx);
+    void         halDisableJoint(uint8_t idx);
     static float angleToPulseUs(float angle, float minUs, float maxUs);
 
     // Sequential Motion Engine
-    bool startJointMove(uint8_t idx, float newTarget);
-    void enqueueMove(uint8_t idx, float target, bool allowCoalesce = true);
-    void resetMotionQueue();
-    bool solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const;
+    bool     startJointMove(uint8_t idx, float newTarget);
+    void     enqueueMove(uint8_t idx, float target, bool allowCoalesce = true);
+    void     resetMotionQueue();
+    bool     solveIKForPitch(float xTipCm, float zTipGroundCm, float phiDeg, ArmIKSolution& out) const;
     ArmState inferStationaryState() const;
 
     ArmGeometryConfig config_{};
@@ -268,9 +271,9 @@ private:
     uint32_t          seqCooldownUntil_ = 0;
     uint32_t          lastUpdateTime_   = 0;
 
-    ArmState          state_            = ArmState::IDLE;
-    ArmState          postTaskState_    = ArmState::IDLE;
-    ArmError          lastError_        = ArmError::NONE;
-    bool              hasActiveTask_    = false;
-    bool              inferStateOnDone_ = false;
+    ArmState state_            = ArmState::IDLE;
+    ArmState postTaskState_    = ArmState::IDLE;
+    ArmError lastError_        = ArmError::NONE;
+    bool     hasActiveTask_    = false;
+    bool     inferStateOnDone_ = false;
 };
