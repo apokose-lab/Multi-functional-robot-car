@@ -18,7 +18,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T1.7 `[BEHAVIOUR]` PC HTTP API (`pc-controller/UdpAndWebServer.cpp`) binds `INADDR_ANY` and sends `Access-Control-Allow-Origin: *`. Default to `127.0.0.1`; add a `--lan` command-line flag to bind all interfaces; remove the wildcard CORS header. Update `pc-controller/README.md` (the Python vision client uses localhost, so it keeps working).
 - [x] T1.8 `[ASK]` `[BEHAVIOUR]` Command watchdog: Brain uses 900 ms (`REMOTE_WATCHDOG_MS`), Motion uses 350 ms. Ask the human how often the PC sends DRIVE packets, then set the Brain value to about 3x that period (likely 250–300 ms) as a named constant.
 - [x] T1.9 `[BEHAVIOUR]` Serial-console arm commands in `handleSerialCommands()` must go through the same path as UDP arm commands (`startArmHook`) so `MODE_ARM_ACTION` is set consistently.
-- [ ] T1.10 `[BEHAVIOUR]` Camera firmware: when Wi-Fi or camera init fails, `setup()` returns and the board idles forever. Retry with back-off and call `ESP.restart()` after a limit.
+- [x] T1.10 `[BEHAVIOUR]` Camera firmware: when Wi-Fi or camera init fails, `setup()` returns and the board idles forever. Retry with back-off and call `ESP.restart()` after a limit.
 
 ## Phase 2 — Remove dead and duplicate material
 

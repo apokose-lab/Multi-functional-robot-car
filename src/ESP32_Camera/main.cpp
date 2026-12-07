@@ -16,6 +16,40 @@ const char* password = RobotSecrets::WIFI_STA_PASS;
 CameraManager camera;
 CameraStreamServer streamServer;
 
+// Start-up retry policy: each step is tried INIT_MAX_ATTEMPTS times with a growing pause.
+// If a step still fails the board restarts, instead of idling without a stream until
+// someone power-cycles it.
+constexpr uint8_t INIT_MAX_ATTEMPTS = 3;
+constexpr unsigned long INIT_BACKOFF_MS[INIT_MAX_ATTEMPTS] = {1000, 2000, 4000};
+constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 30000;
+constexpr unsigned long WIFI_STATUS_POLL_MS = 1000;
+
+// Runs step() until it succeeds; restarts the ESP32 after the last failed attempt.
+template <typename Step>
+static void runWithRetryOrRestart(const char* name, Step step) {
+    for (uint8_t attempt = 1; attempt <= INIT_MAX_ATTEMPTS; ++attempt) {
+        if (step()) {
+            return;
+        }
+        Serial.printf("[ERROR] %s failed (attempt %u/%u)\n", name, attempt, INIT_MAX_ATTEMPTS);
+        delay(INIT_BACKOFF_MS[attempt - 1]);
+    }
+    Serial.printf("[ERROR] %s failed %u times, restarting\n", name, INIT_MAX_ATTEMPTS);
+    Serial.flush();
+    ESP.restart();
+}
+
+static bool connectWifi() {
+    WiFi.disconnect();
+    WiFi.begin(ssid, password);
+    const unsigned long startMs = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - startMs < WIFI_CONNECT_TIMEOUT_MS) {
+        delay(WIFI_STATUS_POLL_MS);
+        Serial.printf("Wi-Fi status: %d\n", WiFi.status());
+    }
+    return WiFi.status() == WL_CONNECTED;
+}
+
 void setup() {
     Serial.begin(115200);
     delay(2000);
@@ -23,10 +57,7 @@ void setup() {
     Serial.println("\n[1] ESP32 STARTED");
 
     Serial.println("[2] Initializing camera...");
-    if (!camera.begin()) {
-        Serial.println("[ERROR] Camera initialization failed!");
-        return;
-    }
+    runWithRetryOrRestart("Camera initialization", [] { return camera.begin(); });
     Serial.println("[OK] Camera initialized!");
 
     Serial.println("[3] Starting Wi-Fi...");
@@ -35,29 +66,14 @@ void setup() {
     WiFi.setSleep(false);
     WiFi.setTxPower(WIFI_POWER_17dBm);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(ssid, password);
-
-    int attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 30) {
-        delay(1000);
-        Serial.printf("Wi-Fi status: %d\n", WiFi.status());
-        attempts++;
-    }
-
-    if (WiFi.status() != WL_CONNECTED) {
-        Serial.println("[ERROR] Wi-Fi connection failed!");
-        return;
-    }
+    runWithRetryOrRestart("Wi-Fi connection", [] { return connectWifi(); });
 
     Serial.println("[OK] Wi-Fi connected!");
     Serial.println(WiFi.localIP());
     Serial.printf("Wi-Fi RSSI: %d dBm\n", WiFi.RSSI());
 
     Serial.println("[4] Starting streaming server...");
-    if (!streamServer.begin(camera)) {
-        Serial.println("[ERROR] Streaming server failed!");
-        return;
-    }
+    runWithRetryOrRestart("Streaming server", [] { return streamServer.begin(camera); });
 
     Serial.println("[OK] STREAMING READY!");
 }
