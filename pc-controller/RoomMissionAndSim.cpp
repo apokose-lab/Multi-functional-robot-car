@@ -81,6 +81,7 @@ void RoomCoverageMission::resetAll(Vec2 homeBase)
     activeArmTask_        = {};
     standaloneVisualPick_ = false;
     resetVisualAlign();
+    lookAroundActive_ = false;
     liveCam_ = {};
     liveDetections_.clear();
     visualPickStatus_     = "Idle";
@@ -91,6 +92,7 @@ void RoomCoverageMission::startCleanRoomMission()
     stage_                = MissionStage::SEARCHING_ROOM;
     standaloneVisualPick_ = false;
     resetVisualAlign();
+    lookAroundActive_ = false;
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "SLAM Room Sweep";
@@ -101,6 +103,7 @@ void RoomCoverageMission::startVisualPickTest()
     stage_                = MissionStage::VISUAL_PICK_TEST;
     standaloneVisualPick_ = true;
     resetVisualAlign();
+    lookAroundActive_ = false;
     currentSearchTarget_.reset();
     activeArmTask_    = {};
     visualPickStatus_ = "Waiting for paper in camera...";
@@ -113,6 +116,7 @@ void RoomCoverageMission::stopImmediate()
     activeArmTask_        = {};
     standaloneVisualPick_ = false;
     resetVisualAlign();
+    lookAroundActive_ = false;
     currentSearchTarget_.reset();
     visualPickStatus_ = "Stopped";
 }
@@ -219,6 +223,70 @@ LiveCameraPaper RoomCoverageMission::liveCameraPaper(double nowSec) const
         out.valid = false;
     }
     return out;
+}
+
+void RoomCoverageMission::failActivePaper(const char* status)
+{
+    if (activePaperIdx_ >= 0 && activePaperIdx_ < static_cast<int>(papers_.size()))
+    {
+        auto& paper = papers_[activePaperIdx_];
+        ++paper.failCount;
+        paper.state = (paper.failCount >= MAX_PICK_ATTEMPTS) ? PaperState::SKIPPED : PaperState::PENDING;
+    }
+    activePaperIdx_   = -1;
+    lookAroundActive_ = false;
+    visualPickStatus_ = status;
+    stage_            = MissionStage::SEARCHING_ROOM;
+}
+
+void RoomCoverageMission::startLookAround(double yawRad)
+{
+    lookAroundActive_  = true;
+    lookAroundIndex_   = 0;
+    lookAroundBaseYaw_ = yawRad;
+    lookAroundStopSec_ = -1.0;
+}
+
+// Map-based arrival without a camera sighting: turn to each heading in
+// LOOK_AROUND_OFFSETS_DEG, stop and wait for the camera. planStep switches to visual
+// alignment when a fresh detection arrives; after the last heading the attempt fails.
+DriveCmd RoomCoverageMission::computeLookAroundStep(Pose2D pose, double nowSec)
+{
+    DriveCmd cmd{};
+    cmd.closeApproach = true;
+    if (lookAroundIndex_ >= LOOK_AROUND_HEADINGS)
+    {
+        failActivePaper("Paper not seen by camera after look-around -> searching");
+        return {};
+    }
+
+    const double targetYaw = wrapAngle(lookAroundBaseYaw_ + LOOK_AROUND_OFFSETS_DEG[lookAroundIndex_] * PI / 180.0);
+    const double errDeg    = wrapAngle(targetYaw - pose.yaw) * 180.0 / PI;
+    if (lookAroundStopSec_ < 0.0)
+    {
+        if (std::abs(errDeg) > LOOK_AROUND_YAW_TOL_DEG)
+        {
+            cmd.omega = (errDeg > 0.0) ? LOOK_AROUND_TURN_PWM : -LOOK_AROUND_TURN_PWM; // omega > 0: CCW
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "Looking for paper: turning to %+.1f deg",
+                          LOOK_AROUND_OFFSETS_DEG[lookAroundIndex_]);
+            visualPickStatus_ = buf;
+            return cmd;
+        }
+        lookAroundStopSec_ = nowSec;
+    }
+
+    if (nowSec - lookAroundStopSec_ >= LOOK_AROUND_WAIT_SEC)
+    {
+        ++lookAroundIndex_;
+        lookAroundStopSec_ = -1.0;
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Looking for paper at %+.1f deg (%d/%d)",
+                  LOOK_AROUND_OFFSETS_DEG[std::min(lookAroundIndex_, LOOK_AROUND_HEADINGS - 1)],
+                  std::min(lookAroundIndex_ + 1, LOOK_AROUND_HEADINGS), LOOK_AROUND_HEADINGS);
+    visualPickStatus_ = buf;
+    return cmd;
 }
 
 void RoomCoverageMission::resetVisualAlign()
@@ -386,6 +454,7 @@ bool RoomCoverageMission::rejectArmTask(uint32_t taskId, const std::string& reas
 
     activeArmTask_        = {};
     resetVisualAlign();
+    lookAroundActive_ = false;
     visualPickStatus_     = reason;
     stage_ = standaloneVisualPick_ ? MissionStage::VISUAL_PICK_TEST : MissionStage::APPROACHING_PAPER;
     return true;
@@ -400,6 +469,7 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
     {
         activeArmTask_        = {};
         resetVisualAlign();
+        lookAroundActive_ = false;
 
         if (standaloneVisualPick_)
         {
@@ -428,11 +498,7 @@ bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
             }
             else
             {
-                ++paper.failCount;
-                paper.state       = (paper.failCount >= 2) ? PaperState::SKIPPED : PaperState::PENDING;
-                activePaperIdx_   = -1;
-                visualPickStatus_ = "Arm PICK failed -> Retrying sweep";
-                stage_            = MissionStage::SEARCHING_ROOM;
+                failActivePaper("Arm PICK failed -> Retrying sweep");
             }
         }
         else
@@ -911,6 +977,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
         {
             activePaperIdx_        = bestIdx;
             papers_[bestIdx].state = PaperState::ACTIVE;
+            lookAroundActive_      = false;
             currentSearchTarget_.reset();
             stage_ = MissionStage::APPROACHING_PAPER;
         }
@@ -933,6 +1000,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
 
             if (useLiveVisualServo)
             {
+                lookAroundActive_   = false;
                 bool   readyToPick  = false;
                 double lockedDistCm = visualPickDistCm_;
                 step.drive          = computeVisualAlignStep(tuning, nowSec, readyToPick, lockedDistCm);
@@ -949,6 +1017,12 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
                     stage_                            = MissionStage::WAITING_ARM_PICKUP;
                     step.drive                        = {};
                 }
+            }
+            else if (lookAroundActive_)
+            {
+                resetVisualAlign();
+                step.drive      = computeLookAroundStep(pose, nowSec);
+                step.activeGoal = papers_[activePaperIdx_].pos;
             }
             else
             {
@@ -975,35 +1049,10 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
 
                     if (navRes.arrived)
                     {
-                        // Compute exact body-frame coordinates of the paper for the 4-DOF arm
-                        const double dx     = paperPos.x - pose.x;
-                        const double dy     = paperPos.y - pose.y;
-                        const double c      = std::cos(pose.yaw);
-                        const double s      = std::sin(pose.yaw);
-                        const double fwdMm  = c * dx + s * dy;
-                        const double distCm = (fwdMm * 0.1) - RobotConstants::US_OFFSET_FROM_CENTER_CM;
-                        if (!RobotConstants::isPickDistanceInRange(static_cast<float>(distCm)))
-                        {
-                            // Rejected, not clamped. This path has no visual alignment to return
-                            // to, so it counts as a failed attempt (T-P5 replaces this path).
-                            auto& paper = papers_[activePaperIdx_];
-                            ++paper.failCount;
-                            paper.state       = (paper.failCount >= 2) ? PaperState::SKIPPED : PaperState::PENDING;
-                            activePaperIdx_   = -1;
-                            visualPickStatus_ = "Map pick distance outside pick range -> searching";
-                            stage_            = MissionStage::SEARCHING_ROOM;
-                        }
-                        else
-                        {
-                            activeArmTask_.taskId             = nextArmTaskId_++;
-                            activeArmTask_.action             = ArmActionType::PICK_UP;
-                            activeArmTask_.paperId            = papers_[activePaperIdx_].id;
-                            activeArmTask_.targetForwardMm    = fwdMm;
-                            activeArmTask_.targetLeftMm       = -s * dx + c * dy;
-                            activeArmTask_.targetDistFromUsCm = distCm;
-                            armActionStartedSec_              = nowSec;
-                            stage_                            = MissionStage::WAITING_ARM_PICKUP;
-                        }
+                        // Never pick from map coordinates (K2): the camera must confirm the
+                        // paper first. Look around in place; visual alignment takes over
+                        // as soon as the camera sees it.
+                        startLookAround(pose.yaw);
                         step.drive = {};
                     }
                     else

@@ -68,6 +68,18 @@ struct LiveCameraDetection
 // Visual alignment (stop-and-look) tuning. Step gains are seconds of motion per unit of
 // error at the minimum PWM; they set how far one step moves, and each step is followed
 // by a fresh measurement, so a wrong gain costs extra steps rather than accuracy.
+// A paper is skipped after this many failed pick attempts.
+constexpr int MAX_PICK_ATTEMPTS = 2;
+
+// Look-around after a map-based arrival without a camera sighting (K2): headings
+// relative to the arrival yaw, visited in this order with a stop at each.
+constexpr double LOOK_AROUND_OFFSETS_DEG[] = {0.0, 12.5, 25.0, -12.5, -25.0};
+constexpr int    LOOK_AROUND_HEADINGS     = static_cast<int>(sizeof(LOOK_AROUND_OFFSETS_DEG) / sizeof(double));
+constexpr double LOOK_AROUND_YAW_TOL_DEG  = 3.0;
+constexpr int    LOOK_AROUND_TURN_PWM     = 65;
+// Long enough for settling plus three frames at 16 fps after a ~0.3 s pipeline delay.
+constexpr double LOOK_AROUND_WAIT_SEC = 1.0;
+
 // Fix the lateral error by mecanum strafe instead of rotation.
 constexpr bool ALIGN_USE_STRAFE = false;
 
@@ -213,6 +225,9 @@ private:
     DriveCmd              computeVisualAlignStep(const MotionTuning& tuning, double nowSec, bool& outReadyToPick,
                                                  double& outLockedDistCm);
     void                  resetVisualAlign();
+    void                  failActivePaper(const char* status);
+    void                  startLookAround(double yawRad);
+    DriveCmd              computeLookAroundStep(Pose2D pose, double nowSec);
     bool medianDetectionSince(double sinceSec, double& outXCm, double& outYCm, int& outCount) const;
 
     MissionStage    stage_ = MissionStage::IDLE;
@@ -248,6 +263,12 @@ private:
     double    lastStepErrCm_ = 0.0;
     double    yGainScale_    = 1.0;
     double    xGainScale_    = 1.0;
+
+    // Look-around state (K2)
+    bool   lookAroundActive_  = false;
+    int    lookAroundIndex_   = 0;
+    double lookAroundBaseYaw_ = 0.0;
+    double lookAroundStopSec_ = -1.0; // when the robot stopped at the current heading; < 0: turning
     std::string     visualPickStatus_ = "Idle";
 
     std::vector<uint8_t> inspected_;
@@ -284,7 +305,8 @@ public:
 
     void resetScenario();
     void addVirtualPaper(Vec2 pos);
-    void clearPapers() { simFloorPapers_.clear(); }
+    void   clearPapers() { simFloorPapers_.clear(); }
+    size_t paperCount() const { return simFloorPapers_.size(); }
 
     // Advances physics by dtSec; produces synthetic 360-deg LiDAR scan at 10Hz
     bool step(DriveCmd cmd, double dtSec, int16_t outWheelRpm[4], uint16_t outUsMm[3],

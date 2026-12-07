@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 
 namespace rc
 {
@@ -93,9 +94,111 @@ bool runScenario(const Scenario& sc)
               << mission.visualAlignStepCount() << " steps (" << mission.visualPickStatus() << ")\n";
     return false;
 }
+struct MissionRun
+{
+    bool   pickSent       = false;
+    bool   lookedAround   = false;
+    double minYawDevDeg   = 0.0; // heading range covered while looking around
+    double maxYawDevDeg   = 0.0;
+    bool   paperCollected = false;
+    PaperState finalState = PaperState::PENDING;
+};
+
+// Full mission with SLAM: one paper is put into the map at mappedMm; the simulator's
+// floor has a paper at trueMm (or none). Runs until the paper is collected or skipped.
+MissionRun runMission(Vec2 mappedMm, std::optional<Vec2> trueMm)
+{
+    FastSlam2D           slam;
+    HolonomicNavigator   nav;
+    RoomCoverageMission  mission;
+    VirtualRoomSimulator sim;
+    MotionTuning         tuning{};
+    sim.clearPapers();
+    if (trueMm) sim.addVirtualPaper(*trueMm);
+    sim.setCameraLatencySec(kDetectionDelaySec);
+    mission.setAutoSimulateArm(true);
+    mission.startCleanRoomMission();
+
+    MissionRun run;
+    bool       reported = false;
+    double     lookYaw  = 0.0;
+    for (double t = 0.0; t < 120.0; t += kDt)
+    {
+        const auto step = mission.update(slam, nav, slam.pose(), tuning, t);
+        int16_t                     rpm[4]{};
+        uint16_t                    us[3]{};
+        std::vector<RawLidarSample> scan;
+        if (sim.step(step.drive, kDt, rpm, us, scan)) slam.processScan(scan, 0.0);
+        slam.integrateWheelOdometry(rpm, kDt);
+        if (slam.isInitialized() && !reported)
+        {
+            mission.reportPaperWorld(mappedMm, 0.95);
+            reported = true;
+        }
+        for (const auto& det : sim.pollLiveCamera(t, mission.cameraConfig()))
+        {
+            mission.reportLiveCameraPaper(det.xCm, det.yCm, 0.95, t, det.captureSec);
+        }
+
+        const bool looking = mission.visualPickStatus().rfind("Looking for paper", 0) == 0;
+        if (looking && !run.lookedAround)
+        {
+            run.lookedAround = true;
+            lookYaw          = sim.truePose().yaw;
+        }
+        if (looking)
+        {
+            const double dev = wrapAngle(sim.truePose().yaw - lookYaw) * 180.0 / PI;
+            run.minYawDevDeg = std::min(run.minYawDevDeg, dev);
+            run.maxYawDevDeg = std::max(run.maxYawDevDeg, dev);
+        }
+        if (mission.stage() == MissionStage::WAITING_ARM_PICKUP)
+        {
+            run.pickSent    = true;
+            const auto task = mission.currentArmTask();
+            const Pose2D p  = sim.truePose();
+            sim.notifyPickupAt({p.x + std::cos(p.yaw) * task.targetForwardMm - std::sin(p.yaw) * task.targetLeftMm,
+                                p.y + std::sin(p.yaw) * task.targetForwardMm + std::cos(p.yaw) * task.targetLeftMm});
+        }
+        if (reported && !mission.papers().empty())
+        {
+            run.finalState = mission.papers().front().state;
+            if (mission.collectedCount() > 0 || run.finalState == PaperState::SKIPPED) break;
+        }
+    }
+    run.paperCollected = trueMm.has_value() && sim.paperCount() == 0 && run.pickSent;
+    return run;
+}
+
+bool runLookAroundTests()
+{
+    bool ok = true;
+
+    // Paper in the map but not on the floor: look around, never pick, skip after the attempts.
+    const MissionRun phantom = runMission({800.0, 0.0}, std::nullopt);
+    const bool phantomOk = phantom.lookedAround && !phantom.pickSent && phantom.finalState == PaperState::SKIPPED &&
+                           phantom.minYawDevDeg <= -20.0 && phantom.maxYawDevDeg >= 20.0;
+    std::cout << (phantomOk ? "[PASS] " : "[FAIL] ") << "phantom map paper: looked around "
+              << (phantom.lookedAround ? "yes" : "no") << " (" << std::fixed << std::setprecision(1)
+              << phantom.minYawDevDeg << ".." << phantom.maxYawDevDeg << " deg), pick sent "
+              << (phantom.pickSent ? "yes" : "no") << ", skipped "
+              << (phantom.finalState == PaperState::SKIPPED ? "yes" : "no") << "\n";
+    ok &= phantomOk;
+
+    // Map position 15 cm off: the camera finds the real paper and the pick removes it.
+    const MissionRun offset   = runMission({800.0, 0.0}, Vec2{780.0, 150.0});
+    const bool       offsetOk = offset.pickSent && offset.paperCollected;
+    std::cout << (offsetOk ? "[PASS] " : "[FAIL] ") << "map position 15 cm off: pick sent "
+              << (offset.pickSent ? "yes" : "no") << ", real paper removed "
+              << (offset.paperCollected ? "yes" : "no") << ", looked around " << (offset.lookedAround ? "yes" : "no")
+              << "\n";
+    ok &= offsetOk;
+    return ok;
+}
 } // namespace
 
-// Stop-and-look visual alignment against the simulator with a 200 ms detection delay.
+// Stop-and-look visual alignment against the simulator with a 200 ms detection delay,
+// and the K2 rule (no pick without a camera sighting) in a full mission.
 int runVisualAlignTest()
 {
     const Scenario scenarios[] = {
@@ -106,6 +209,7 @@ int runVisualAlignTest()
     };
     bool ok = true;
     for (const auto& sc : scenarios) ok &= runScenario(sc);
+    ok &= runLookAroundTests();
     std::cout << (ok ? "[ALIGN-TEST] PASS\n" : "[ALIGN-TEST] FAIL\n");
     return ok ? 0 : 1;
 }
