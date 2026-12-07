@@ -39,7 +39,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [ ] T3.4 Split header-only implementations (one commit per sub-task), then simplify the `lib_ignore` lists in `platformio.ini`:
   - [x] T3.4a Split `WheelControl.h` into `.h` + `.cpp` in the same folder.
   - [x] T3.4b Split `FastUdpLink.h` into `.h` + `.cpp` in the same folder.
-  - [ ] T3.4c Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`.
+  - [x] T3.4c Move `AsyncUltrasonic.*` into a new `lib/AsyncUltrasonic/`.
   - [ ] T3.4d Move safety logic from `lib/LIDAR-C1/ObstacleAvoidance.h` into a new `lib/Safety/` (update PC include paths).
 - [ ] T3.5 Add a `[env:native]` to `platformio.ini` and `test/` with unit tests for: `median3`, `LidarC1Protocol` parsers, `LidarSectorAccumulator`, `evaluateDirectionalSafety`, `PacketParser`/`DualPacketParser`. Register the two PC tests with CTest (`enable_testing()` + `add_test`).
 - [ ] T3.6 Pin versions: `platform = espressif32@<current>`, the RP2350 platform git URL with `#<commit>`, and exact versions in `python_vision/requirements.txt`. Use the versions that currently build.
