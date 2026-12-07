@@ -12,7 +12,8 @@ enum SafetyBlockBits : uint8_t
     SAFETY_BLOCK_BACK  = 1 << 1,
     SAFETY_BLOCK_LEFT  = 1 << 2,
     SAFETY_BLOCK_RIGHT = 1 << 3,
-    SAFETY_BLOCK_SPIN  = 1 << 4
+    SAFETY_BLOCK_SPIN  = 1 << 4,
+    SAFETY_LIDAR_STALE = 1 << 5  // Set by the Brain when no LiDAR scan arrived recently; not returned by evaluateDirectionalSafety()
 };
 
 struct DirectionalClearances

@@ -380,10 +380,21 @@ static void updateArmHook(unsigned long now)
     }
 }
 
+// A LiDAR scan older than this is treated as missing.
+static constexpr unsigned long LIDAR_STALE_TIMEOUT_MS = 650;
+// Forward/side command cap (same 0..255 units as vx/vy/omega) while LiDAR is stale:
+// only the three ultrasonic sensors still see obstacles, and they cover front/left/right only.
+static constexpr int16_t LIDAR_STALE_SPEED_CAP = 60;
+
+static bool isLidarFresh(unsigned long now)
+{
+    return (lidarLastScanMs != 0) && (now - lidarLastScanMs <= LIDAR_STALE_TIMEOUT_MS);
+}
+
 static DirectionalClearances buildClearances(unsigned long now)
 {
     DirectionalClearances c{};
-    const bool lidarFresh = (lidarLastScanMs != 0) && (now - lidarLastScanMs <= 650);
+    const bool lidarFresh = isLidarFresh(now);
 
     if (lidarFresh)
     {
@@ -392,6 +403,12 @@ static DirectionalClearances buildClearances(unsigned long now)
         c.leftMm  = latestLidarSectors.leftMm;
         c.rightMm = latestLidarSectors.rightMm;
         c.spinMm  = latestLidarSectors.spinMm;
+    }
+    else
+    {
+        // Fail closed: no sensor covers the back, and spin clearance needs the full ring.
+        c.backMm = 0.0f;
+        c.spinMm = 0.0f;
     }
 
     // Fuse 3 non-blocking ultrasonic sensors continuously (OPEN_SPACE_MM = 2000 mm)
@@ -561,7 +578,7 @@ void handleSerialCommands(unsigned long /*now*/)
 // 4. SETUP & MAIN REAL-TIME LOOP
 // =============================================================================
 static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
-                           const DirectionalClearances& c, bool closeApproach)
+                           const DirectionalClearances& c, bool closeApproach, bool lidarStale)
 {
     applyProximitySlowdown(vx, vy, c, closeApproach);
     const uint8_t bits = evaluateDirectionalSafety(vx, vy, omega, c, closeApproach);
@@ -575,13 +592,19 @@ static uint8_t guardMotion(int16_t& vx, int16_t& vy, int16_t& omega,
     {
         omega = 0;
         // Anti-Deadlock Active Corner Escape: nudge away from close contact so robot can finish turning!
-        if (vx == 0 && vy == 0)
+        // Skipped while LiDAR is stale, because back/spin clearances are then placeholders, not measurements.
+        if (!lidarStale && vx == 0 && vy == 0)
         {
             if (c.frontMm <= 60.0f && c.backMm > 220.0f)       vx = -65;
             else if (c.backMm <= 60.0f && c.frontMm > 220.0f)  vx =  65;
             else if (c.leftMm <= 85.0f && c.rightMm > 220.0f)  vy = -68;
             else if (c.rightMm <= 85.0f && c.leftMm > 220.0f)  vy =  68;
         }
+    }
+    if (lidarStale)
+    {
+        vx = constrain(vx, static_cast<int16_t>(-LIDAR_STALE_SPEED_CAP), LIDAR_STALE_SPEED_CAP);
+        vy = constrain(vy, static_cast<int16_t>(-LIDAR_STALE_SPEED_CAP), LIDAR_STALE_SPEED_CAP);
     }
     wheels.brakeBlockedAxes(bx && vx == 0, by && vy == 0, bs);
     return bits;
@@ -681,6 +704,7 @@ void loop()
 
     // 3. Evaluate directional safety & apply smooth anti-brownout wheel control
     const DirectionalClearances clearances = buildClearances(now);
+    const bool lidarStale = !isLidarFresh(now);
     uint8_t safetyFlags = SAFETY_CLEAR;
 
     updateArmHook(now);
@@ -709,7 +733,7 @@ void loop()
             int16_t safeOmega = activeCmd.omega;
 
             if (!bypassSafety)
-                safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach);
+                safetyFlags = guardMotion(safeVx, safeVy, safeOmega, clearances, closeApproach, lidarStale);
 
             const auto pidMode = activeCmd.pidMode <= 2
                 ? static_cast<PidControlMode>(activeCmd.pidMode)
@@ -730,7 +754,7 @@ void loop()
             vy = clearances.leftMm >= clearances.rightMm ? 72 : -72;
         else
             omega = (clearances.leftMm >= clearances.rightMm) ? 95 : -95;
-        safetyFlags = guardMotion(vx, vy, omega, clearances, false);
+        safetyFlags = guardMotion(vx, vy, omega, clearances, false, lidarStale);
         wheels.setTarget(vx, vy, omega, PidControlMode::OPEN_LOOP_RAMPED);
     }
     else
@@ -749,7 +773,7 @@ void loop()
         NetTelemetryPacket tel{};
         tel.robotState = static_cast<uint8_t>(currentMode);
         tel.uptimeMs = now;
-        tel.safetyFlags = safetyFlags;
+        tel.safetyFlags = safetyFlags | (lidarStale ? SAFETY_LIDAR_STALE : 0);
         tel.pidMode = static_cast<uint8_t>(wheels.mode());
         tel.driverAlive = wheels.isDriverAlive() ? 1 : 0;
         for (int i = 0; i < 4; ++i)

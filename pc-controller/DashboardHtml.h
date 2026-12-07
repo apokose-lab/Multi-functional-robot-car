@@ -735,6 +735,7 @@ function updateHud(s) {
     if (sf & 4) parts.push('Left');
     if (sf & 8) parts.push('Right');
     if (sf & 16) parts.push('Spin');
+    if (sf & 32) parts.push('LiDAR stale (speed capped)');
     if (s.esp.mappedTurnBlocked) parts.push('Turn near mapped obstacle');
     safeEl.textContent = 'Blocked: ' + parts.join(', ');
   }
