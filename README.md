@@ -184,6 +184,48 @@ The arm's inverse kinematics uses the geometry in `lib/RobotConstants/RobotConst
 
 The fit assumes the link lengths (`ARM_L1/L2/L3_CM`) and the J1 height (`ARM_BASE_HEIGHT_CM`) are correct. `ik <d> [h]` prints the solved angles without moving.
 
+## Pick pipeline
+
+How a paper ball seen by the camera becomes servo angles. "US face" is the front face of the front ultrasonic sensor; x is forward, y is to the right (camera frame) and z is up.
+
+| # | Where | Quantity | Frame and units |
+|---|---|---|---|
+| 1 | ESP32-S3 camera | JPEG frame with `X-Timestamp` (capture time, ms since camera boot; `GET /status` reads the same clock, so `yolo_camera.py` converts it to PC time) | pixels |
+| 2 | `yolo_camera.py` | YOLO box; bottom-centre pixel scaled to 640 × 480 | calibration pixels |
+| 3 | `yolo_camera.py` | homography + poly2 calibration → `x_cm`, `y_cm`; `in_calibrated_region` from the convex hull of the calibration points | cm from the US face, +y right |
+| 4 | POST `/api/vision/paper` | `cam_x_cm`, `cam_y_cm`, `is_nearest`, `capture_ms`; for the map also `forward_mm = (x_cm + US_OFFSET_FROM_CENTER_CM) × 10`, `left_mm = −y_cm × 10` | cm from the US face / mm from the robot centre, +left |
+| 5 | Mission Control map | `reportPaperRelative()` → world position; merged within `PAPER_MERGE_RADIUS_MM`; skipped while \|omega\| > `SPINNING_FAST_OMEGA` | mm, world frame |
+| 6 | Mission Control visual alignment | median of ≥ 3 detections after stop + settle; stop-and-look steps until x = `PICK_TARGET_CM` and y = `ARM_LATERAL_OFFSET_CM` within 1.5 cm | cm from the US face |
+| 7 | Arm task | `targetDistFromUsCm` (rejected outside `PICK_MIN_CM`..`PICK_MAX_CM`) → UDP `distMm` | mm (int16) |
+| 8 | ESP32-S3 Brain | `armDistanceMm × 0.1` → range check → UART `ArmCommandPacket.param1` | cm (float) |
+| 9 | Motion 2350 `ServoArm` | `xTip = d + ARM_X_OFFSET_FROM_US_CM`, `z = PICK_HEIGHT_CM`; 2D IK at pitch −60° (±5° steps up to ±25°) | cm from the J1 axis / floor |
+| 10 | Servos | IK angles + `ARM_J1/J2/J3_OFFSET_DEG` | degrees |
+| 11 | Grasp check | after HOLDING, a paper still within `GRASP_VERIFY_RADIUS_CM` of the pick position → open, park, re-align once | cm |
+
+Constants (all in `lib/RobotConstants/RobotConstants.h` unless noted; the Python values are mirrored in `python_vision/robot_constants.py` and checked by a unittest):
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `ARM_L1_CM`, `ARM_L2_CM`, `ARM_L3_CM` | 9.8, 7.0, 12.0 | J1–J2, J2–J3, J3–grasp centre |
+| `ARM_BASE_HEIGHT_CM` | 7.2 | floor → J1 axis |
+| `ARM_X_OFFSET_FROM_US_CM` | 5.0 | J1 axis → US face, horizontal (fitted by `armcal`) |
+| `ARM_J1/J2/J3_OFFSET_DEG` | 0 | servo zero errors (fitted by `armcal`) |
+| `ARM_LATERAL_OFFSET_CM` | 0 | J1 axis from the centreline, +right (alignment y target) |
+| `US_OFFSET_FROM_CENTER_CM` | 12.5 | robot centre → US face |
+| `PICK_HEIGHT_CM` | 3 | grasp height above the floor |
+| `PICK_TARGET_CM` / `PICK_MIN_CM` / `PICK_MAX_CM` | 14 / 8 / 19 | alignment target and accepted pick range, from the US face |
+| `PICK_STAND_OFF_MM` | 265 | `(PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) × 10`, robot centre → paper |
+| `VISION_GRAB_RADIUS_CM` | 25 | Python overlay radius |
+| `GRASP_VERIFY_TIMEOUT_SEC`, `GRASP_VERIFY_RADIUS_CM` (`pc-controller/RoomMissionAndSim.h`) | 1.5 s, 3 cm | grasp check |
+| `PAPER_MERGE_RADIUS_MM`, `SPINNING_FAST_OMEGA` (`pc-controller/RoomMissionAndSim.h`) | 100 mm, 75 | map merge, spin gate |
+
+Calibration, in this order:
+
+1. Arm (bench): `ikgo` / `armcal` on the Motion USB console; see [Arm calibration](#arm-calibration). Copy the four fitted values into `RobotConstants.h` and reflash the Motion 2350 Pro.
+2. Camera: `python yolo_camera.py --calibrate-ball` with real paper balls out to 45 cm forward and ±25 cm sideways; see `python_vision/README.md`.
+
+Simulated checks: `robot_cleaner_pc --align-test` (alignment, look-around, grasp check, merge radius) and `pio test -e native` (IK table, reach, calibration fit).
+
 ## Communication
 
 | Connection | Protocol | Purpose |
