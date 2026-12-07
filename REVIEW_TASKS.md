@@ -28,7 +28,7 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [x] T2.4 `[BEHAVIOUR]` Fix PC compiler warnings: unused `xorChecksum`, `ensureWinsock`, `openBrowser` (make `--no-browser` actually work).
 - [x] T2.5 Rename `lib/LIDAR-C1/LIdarSectors.cpp` to `LidarSectors.cpp` (`git mv`).
 - [x] T2.6 `[ASK]` STL files: ask the human whether `ULTRASONIC SENSOR MOUNT (1).stl` and `US Mount.stl` are both needed, then rename to kebab-case names without spaces and update `hardware/CAD/STL/README.md`.
-- [ ] T2.7 Strip outputs from `python_vision/training/*.ipynb` (do not change cells).
+- [x] T2.7 Strip outputs from `python_vision/training/*.ipynb` (do not change cells).
 - [ ] T2.8 `[ASK]` `python_vision/best.pt` (5.5 MB) is committed although README says it is not. Ask the human: keep it in git, move it to Git LFS, or publish it as a GitHub Release asset. Make README match the decision.
 
 ## Phase 3 — Structure inside the existing folders
