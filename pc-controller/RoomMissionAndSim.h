@@ -86,6 +86,10 @@ constexpr bool ALIGN_USE_STRAFE = false;
 struct VisualAlignConfig
 {
     bool   useStrafe          = ALIGN_USE_STRAFE;
+    // Camera y the paper must end at so it lies under the gripper. The arm reaches
+    // straight ahead from its base, so a base offset to the right (+) needs the paper
+    // the same distance to the right; camera y and the offset are both +right.
+    double yTargetCm = RobotConstants::ARM_LATERAL_OFFSET_CM;
     int    minDetections      = 3;     // detections captured after the stop before measuring
     int    medianWindow       = 5;     // newest detections used for the median
     double settleAfterStopSec = 0.25;  // ignore frames captured while the chassis is still coasting

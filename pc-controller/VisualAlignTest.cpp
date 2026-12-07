@@ -17,7 +17,8 @@ constexpr double kTimeoutSec        = 30.0;
 struct Scenario
 {
     const char* name;
-    Vec2        paperMm; // world position; the robot starts at (0, 0) facing +x
+    Vec2        paperMm;        // world position; the robot starts at (0, 0) facing +x
+    double      yTargetCm = 0.0; // arm lateral offset to align to (T-P8), +right
 };
 
 int sign(int v) { return (v > 0) - (v < 0); }
@@ -36,6 +37,7 @@ bool runScenario(const Scenario& sc)
     sim.addVirtualPaper(sc.paperMm);
     sim.setCameraLatencySec(kDetectionDelaySec);
     mission.setAutoSimulateArm(false);
+    mission.visualAlignConfig().yTargetCm = sc.yTargetCm;
     mission.startVisualPickTest();
 
     int      turnReversals  = 0;
@@ -79,7 +81,7 @@ bool runScenario(const Scenario& sc)
             const auto&  cfg    = mission.visualAlignConfig();
             const int    steps  = mission.visualAlignStepCount();
             const bool   ok = steps <= kMaxSteps && std::abs(xCm - mission.visualPickDistCm()) <= cfg.xTolCm + 0.5 &&
-                            std::abs(yCm) <= cfg.yTolCm + 0.5 && turnReversals <= 1 && driveReversals <= 1;
+                            std::abs(yCm - sc.yTargetCm) <= cfg.yTolCm + 0.5 && turnReversals <= 1 && driveReversals <= 1;
             std::cout << (ok ? "[PASS] " : "[FAIL] ") << sc.name << ": " << steps << " steps, " << std::fixed
                       << std::setprecision(2) << t << "s, true x=" << xCm << "cm y=" << yCm
                       << "cm, reversals turn=" << turnReversals << " drive=" << driveReversals << "\n";
@@ -206,6 +208,8 @@ int runVisualAlignTest()
         {"near target, paper left", {330.0, 90.0}},
         {"too close, slightly left", {240.0, 40.0}},
         {"far, paper well right", {420.0, -120.0}},
+        {"arm 4 cm right of centre", {380.0, 20.0}, 4.0},
+        {"arm 4 cm left of centre", {380.0, -20.0}, -4.0},
     };
     bool ok = true;
     for (const auto& sc : scenarios) ok &= runScenario(sc);

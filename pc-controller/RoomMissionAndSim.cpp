@@ -365,7 +365,7 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
     }
 
     const double xErr = xCm - visualPickDistCm_;
-    const double yErr = yCm; // target y = 0 (arm on the centreline)
+    const double yErr = yCm - alignCfg_.yTargetCm;
 
     // Overshoot on the axis just moved: reduce that axis's gain.
     auto reduceOnOvershoot = [&](double err, double tol, double& scale)
@@ -413,9 +413,10 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
         }
         else
         {
-            // The robot turns about its centre, US_OFFSET_FROM_CENTER_CM behind the sensor.
-            const double angleDeg =
-                std::atan2(yErr, xCm + RobotConstants::US_OFFSET_FROM_CENTER_CM) * (180.0 / PI);
+            // The robot turns about its centre, US_OFFSET_FROM_CENTER_CM behind the sensor;
+            // turn by the bearing difference between the paper and the target point.
+            const double rangeCm  = xCm + RobotConstants::US_OFFSET_FROM_CENTER_CM;
+            const double angleDeg = (std::atan2(yCm, rangeCm) - std::atan2(alignCfg_.yTargetCm, rangeCm)) * (180.0 / PI);
             const int pwm = std::min(alignCfg_.minTurnPwm, tuning.maxTurnPwm);
             move.omega    = (yErr > 0.0) ? -pwm : pwm; // y > 0 (RIGHT) -> clockwise -> omega < 0
             stepSec       = std::abs(angleDeg) * alignCfg_.turnSecPerDeg * yGainScale_;
