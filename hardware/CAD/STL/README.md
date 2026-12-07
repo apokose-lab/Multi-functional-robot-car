@@ -15,8 +15,8 @@ The models represent custom mounting components and mechanical parts developed t
 | `Motor mount.stl` | Mounting component for the DC motors |
 | `Robotic arm mount.stl` | Mounting structure for the 4-DOF robotic arm |
 | `Servo horn mount.stl` | Mechanical adapter for servo horn attachment |
-| `ULTRASONIC SENSOR MOUNT (1).stl` | Mounting component for ultrasonic sensors |
-| `US Mount.stl` | Additional ultrasonic sensor mounting component |
+| `ultrasonic-sensor-mount.stl` | Mounting component for ultrasonic sensors |
+| `us-mount.stl` | Additional ultrasonic sensor mounting component |
 | `Wire management part.stl` | Component for organizing and securing robot wiring |
 
 ## File Information
