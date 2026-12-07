@@ -266,39 +266,48 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         {
             wheels.armPick(distCm);
         }
-        Serial.printf(">>> UDP ARM PICK: dist=%.1fcm height=%.1fcm\n",
+        Serial.printf(">>> ARM PICK: dist=%.1fcm height=%.1fcm\n",
                       static_cast<double>(distCm), static_cast<double>(heightCm));
     }
     else if (action == 2)
     {
         const float distCm = (cmd.vx > 0) ? constrain(cmd.vx * 0.1f, 8.0f, 30.0f) : 16.0f;
-        wheels.armDrop(distCm);
-        Serial.printf(">>> UDP ARM DROP: dist=%.1fcm\n", static_cast<double>(distCm));
+        const float heightCm = (cmd.vy > 0) ? constrain(cmd.vy * 0.1f, 1.0f, 15.0f) : -1.0f;
+        if (heightCm > 0.0f)
+        {
+            wheels.armDropAt(distCm, heightCm);
+        }
+        else
+        {
+            wheels.armDrop(distCm);
+        }
+        Serial.printf(">>> ARM DROP: dist=%.1fcm height=%.1fcm\n",
+                      static_cast<double>(distCm), static_cast<double>(heightCm));
     }
     else if (action == 3)
     {
         wheels.armPark();
-        Serial.println(">>> UDP ARM PARK");
+        Serial.println(">>> ARM PARK");
     }
     else if (action == 4)
     {
         wheels.armOpenGripper();
-        Serial.println(">>> UDP ARM OPEN GRIPPER");
+        Serial.println(">>> ARM OPEN GRIPPER");
     }
     else if (action == 5)
     {
         wheels.armCloseGripper();
-        Serial.println(">>> UDP ARM CLOSE GRIPPER");
+        Serial.println(">>> ARM CLOSE GRIPPER");
     }
     else if (action == 6)
     {
         wheels.armReady();
-        Serial.println(">>> UDP ARM READY");
+        Serial.println(">>> ARM READY");
     }
     else if (action == 7)
     {
         wheels.armRelax();
-        Serial.println(">>> UDP ARM RELAX ALL");
+        Serial.println(">>> ARM RELAX ALL");
     }
     else
     {
@@ -334,7 +343,7 @@ static void updateArmHook(unsigned long now)
     {
         armStatus = 3; // DONE_FAIL (e.g. IK_UNREACHABLE)
         currentMode = MODE_STOPPED;
-        Serial.printf(">>> UDP ARM FAIL: err=%u state=%u\n",
+        Serial.printf(">>> ARM FAIL: err=%u state=%u\n",
                       static_cast<unsigned>(err), static_cast<unsigned>(st));
         return;
     }
@@ -352,7 +361,7 @@ static void updateArmHook(unsigned long now)
         }
         armStatus = ok ? 2 : 3;
         currentMode = MODE_STOPPED;
-        Serial.printf(">>> UDP ARM DONE: ok=%d state=%u err=%u (%.1fs)\n",
+        Serial.printf(">>> ARM DONE: ok=%d state=%u err=%u (%.1fs)\n",
                       ok ? 1 : 0, static_cast<unsigned>(st), static_cast<unsigned>(err),
                       elapsed * 0.001);
         return;
@@ -430,7 +439,19 @@ static DirectionalClearances buildClearances(unsigned long now)
 //   Drive:  x / d = stop,  w = wheel diag,  r = local demo
 //   Arm:    pick <dist_cm> [height_cm],  drop <dist_cm> [height_cm],
 //           ready,  park,  open,  close,  stop,  off,  <1..4>:<angle_deg>
-void handleSerialCommands(unsigned long /*now*/)
+// Builds the same command a UDP NET_CMD_ARM packet carries (distance/height in mm in vx/vy)
+// and hands it to startArmHook().
+static void startSerialArmAction(uint8_t action, float distCm, float heightCm, unsigned long now)
+{
+    NetCommandPacket cmd{};
+    cmd.cmdType = NET_CMD_ARM;
+    cmd.armAction = action;
+    cmd.vx = (distCm > 0.0f) ? static_cast<int16_t>(std::lround(distCm * 10.0f)) : 0;
+    cmd.vy = (heightCm > 0.0f) ? static_cast<int16_t>(std::lround(heightCm * 10.0f)) : 0;
+    startArmHook(cmd, now);
+}
+
+void handleSerialCommands(unsigned long now)
 {
     static char lineBuf[64];
     static uint8_t lineLen = 0;
@@ -486,74 +507,38 @@ void handleSerialCommands(unsigned long /*now*/)
                     heightCm = args.substring(sp + 1).toFloat();
                 }
 
-                // Pause driving while bench-testing the arm via Serial
-                wheels.stopImmediate();
-                currentMode = MODE_STOPPED;
-
-                if (isPick)
-                {
-                    if (heightCm > 0.0f)
-                    {
-                        wheels.armPickAt(distCm, heightCm);
-                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm, height=%.1fcm\n",
-                                      static_cast<double>(distCm), static_cast<double>(heightCm));
-                    }
-                    else
-                    {
-                        wheels.armPick(distCm);
-                        Serial.printf(">>> ARM PICK sent: dist=%.1fcm (default height=3.0cm)\n",
-                                      static_cast<double>(distCm));
-                    }
-                }
-                else
-                {
-                    if (heightCm > 0.0f)
-                    {
-                        wheels.armDropAt(distCm, heightCm);
-                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm, height=%.1fcm\n",
-                                      static_cast<double>(distCm), static_cast<double>(heightCm));
-                    }
-                    else
-                    {
-                        wheels.armDrop(distCm);
-                        Serial.printf(">>> ARM DROP sent: dist=%.1fcm (default height=3.0cm)\n",
-                                      static_cast<double>(distCm));
-                    }
-                }
+                // Same path as UDP NET_CMD_ARM, so armStatus and MODE_ARM_ACTION stay consistent
+                startSerialArmAction(isPick ? 1 : 2, distCm, heightCm, now);
             }
             else if (input == "ready")
             {
-                wheels.stopImmediate();
-                currentMode = MODE_STOPPED;
-                wheels.armReady();
-                Serial.println(">>> ARM READY sent");
+                startSerialArmAction(6, 0.0f, -1.0f, now);
             }
             else if (input == "park")
             {
-                wheels.armPark();
-                Serial.println(">>> ARM PARK sent");
+                startSerialArmAction(3, 0.0f, -1.0f, now);
             }
             else if (input == "open")
             {
-                wheels.armOpenGripper();
-                Serial.println(">>> ARM OPEN GRIPPER sent");
+                startSerialArmAction(4, 0.0f, -1.0f, now);
             }
             else if (input == "close")
             {
-                wheels.armCloseGripper();
-                Serial.println(">>> ARM CLOSE GRIPPER sent");
+                startSerialArmAction(5, 0.0f, -1.0f, now);
             }
             else if (input == "stop")
             {
                 wheels.stopImmediate();
                 wheels.armStop();
+                armStatus = 0;
+                pendingArmAction = 0;
+                armSawBusy = false;
                 currentMode = MODE_STOPPED;
                 Serial.println(">>> DRIVE & ARM STOP sent");
             }
             else if (input == "off")
             {
-                wheels.armRelax();
-                Serial.println(">>> ARM RELAX ALL (0% PWM) sent");
+                startSerialArmAction(7, 0.0f, -1.0f, now);
             }
             else if (input.indexOf(':') != -1)
             {
