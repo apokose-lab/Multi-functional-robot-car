@@ -156,7 +156,8 @@ public:
     LocalHttpServer() = default;
     ~LocalHttpServer();
 
-    bool start(uint16_t port, HandlerFn handler);
+    // Binds 127.0.0.1 by default; lanAccess = true binds all interfaces (--lan).
+    bool start(uint16_t port, HandlerFn handler, bool lanAccess = false);
     void stop();
 
 private:

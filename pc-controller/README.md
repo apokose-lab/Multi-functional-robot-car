@@ -31,7 +31,18 @@ cmake --build pc-controller/build
 
 ## Teammate Integration: Top Camera & 4-DOF Robotic Arm REST API
 
-Mission Control exposes a thread-safe local HTTP JSON API on **`http://127.0.0.1:8080`** (also reachable over LAN on the same Wi-Fi network).
+Mission Control exposes a thread-safe local HTTP JSON API on **`http://127.0.0.1:8080`**. By default it listens on the loopback interface only, because the dashboard, SLAM and the vision client (`python_vision/yolo_camera.py`) run on the same Windows PC.
+
+Command-line options:
+
+| Option | Effect |
+|---|---|
+| `--port <n>` | HTTP port (default 8080) |
+| `--lan` | Bind the HTTP API to all interfaces so other hosts on the network can reach it. The API has no authentication; use only on a trusted network. |
+| `--no-browser` | Do not open the dashboard in the browser at start-up |
+| `--glass-test`, `--headless-test` | Run the built-in self-tests and exit |
+
+The server sends no CORS headers, so web pages from other origins cannot call the API from a browser.
 
 ### 1. Top Camera Module — Reporting Detected Paper Balls
 Send `POST http://127.0.0.1:8080/api/vision/paper` whenever the camera detects a crumpled paper ball on the floor:

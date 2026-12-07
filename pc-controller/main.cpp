@@ -192,6 +192,7 @@ int runHeadlessSelfTest()
 int main(int argc, char** argv)
 {
     bool openBrowser = true;
+    bool lanAccess = false;
     uint16_t httpPort = 8080;
 
     for (int i = 1; i < argc; ++i)
@@ -205,6 +206,10 @@ int main(int argc, char** argv)
         if (arg == "--no-browser")
         {
             openBrowser = false;
+        }
+        if (arg == "--lan")
+        {
+            lanAccess = true;
         }
         if (arg == "--port" && i + 1 < argc)
         {
@@ -517,7 +522,7 @@ int main(int argc, char** argv)
 
         status = 404;
         return "{\"error\":\"Not found\"}";
-    });
+    }, lanAccess);
 
     if (!webOk)
     {
@@ -531,6 +536,8 @@ int main(int argc, char** argv)
               << "  Open Dashboard in Browser: " << url << "\n"
               << "  Camera API: POST " << url << "/api/vision/paper\n"
               << "  Arm API:    GET  " << url << "/api/arm/task\n"
+              << (lanAccess ? "  HTTP API bound to all interfaces (--lan).\n"
+                            : "  HTTP API bound to 127.0.0.1 only (use --lan for other hosts).\n")
               << "  Press Ctrl+C to exit.\n"
               << "============================================================\n";
 

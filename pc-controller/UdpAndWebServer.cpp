@@ -402,7 +402,7 @@ LocalHttpServer::~LocalHttpServer()
     stop();
 }
 
-bool LocalHttpServer::start(uint16_t port, HandlerFn handler)
+bool LocalHttpServer::start(uint16_t port, HandlerFn handler, bool lanAccess)
 {
 #ifdef _WIN32
     ensureWinsock();
@@ -417,7 +417,9 @@ bool LocalHttpServer::start(uint16_t port, HandlerFn handler)
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY); // Allows friend's camera/arm on LAN or localhost!
+    // Dashboard, SLAM and the vision client run on the same PC, so loopback is enough.
+    // The API has no authentication; --lan exposes it to every host on the network.
+    addr.sin_addr.s_addr = htonl(lanAccess ? INADDR_ANY : INADDR_LOOPBACK);
     addr.sin_port = htons(port);
 
     if (bind(ls, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
@@ -432,7 +434,7 @@ bool LocalHttpServer::start(uint16_t port, HandlerFn handler)
     acceptThread_ = std::thread(&LocalHttpServer::acceptLoop, this);
     return true;
 #else
-    (void)port; (void)handler;
+    (void)port; (void)handler; (void)lanAccess;
     return false;
 #endif
 }
@@ -556,9 +558,6 @@ void LocalHttpServer::handleClient(uintptr_t clientSock)
         std::ostringstream hdr;
         hdr << "HTTP/1.1 " << status << ' ' << statusText << "\r\n"
             << "Content-Type: " << contentType << "\r\n"
-            << "Access-Control-Allow-Origin: *\r\n"
-            << "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-            << "Access-Control-Allow-Headers: Content-Type\r\n"
             << "Cache-Control: no-store\r\n"
             << "Connection: close\r\n"
             << "Content-Length: " << respBody.size() << "\r\n\r\n";
