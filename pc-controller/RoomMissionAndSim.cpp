@@ -277,7 +277,7 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
         return cmd;
     }
 
-    // Phase 2: Drive forward/backward until x -> visualPickDistCm_ (default 18.5 cm)
+    // Phase 2: Drive forward/backward until x -> visualPickDistCm_ (default PICK_TARGET_CM)
     if (std::abs(xErr) > X_ALIGN_TOL_CM)
     {
         visualSettleStartSec_ = -1.0;
@@ -307,8 +307,9 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
     if (settledSec >= SETTLE_REQ_SEC)
     {
         outReadyToPick = true;
-        // Clamp final pick distance to verified ServoArm IK workspace [10..21 cm] with xOffsetCm=5cm
-        outLockedDistCm = std::clamp(xCm, 10.0, 21.0);
+        // Clamp final pick distance to the pick range [PICK_MIN_CM..PICK_MAX_CM]
+        outLockedDistCm = std::clamp(xCm, static_cast<double>(RobotConstants::PICK_MIN_CM),
+                                     static_cast<double>(RobotConstants::PICK_MAX_CM));
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Aligned! Sending Arm PICK (%.1fcm)", outLockedDistCm);
         visualPickStatus_ = buf;
@@ -750,7 +751,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
             activeArmTask_.taskId             = nextArmTaskId_++;
             activeArmTask_.action             = ArmActionType::PICK_UP;
             activeArmTask_.paperId            = -1;
-            activeArmTask_.targetForwardMm    = (lockedDistCm + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0;
+            activeArmTask_.targetForwardMm    = (lockedDistCm + RobotConstants::US_OFFSET_FROM_CENTER_CM) * 10.0;
             activeArmTask_.targetLeftMm       = 0.0;
             activeArmTask_.targetDistFromUsCm = lockedDistCm;
             armActionStartedSec_              = nowSec;
@@ -871,7 +872,7 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
                     activeArmTask_.taskId             = nextArmTaskId_++;
                     activeArmTask_.action             = ArmActionType::PICK_UP;
                     activeArmTask_.paperId            = papers_[activePaperIdx_].id;
-                    activeArmTask_.targetForwardMm    = (lockedDistCm + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0;
+                    activeArmTask_.targetForwardMm    = (lockedDistCm + RobotConstants::US_OFFSET_FROM_CENTER_CM) * 10.0;
                     activeArmTask_.targetLeftMm       = 0.0;
                     activeArmTask_.targetDistFromUsCm = lockedDistCm;
                     armActionStartedSec_              = nowSec;
@@ -915,9 +916,9 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
                         activeArmTask_.targetForwardMm = fwdMm;
                         activeArmTask_.targetLeftMm    = -s * dx + c * dy;
                         activeArmTask_.targetDistFromUsCm =
-                            std::clamp((fwdMm * 0.1) - RobotConstants::CENTER_TO_FRONT_US_CM,
-                                       static_cast<double>(RobotConstants::ARM_REACH_MIN_CM),
-                                       static_cast<double>(RobotConstants::ARM_REACH_MAX_CM));
+                            std::clamp((fwdMm * 0.1) - RobotConstants::US_OFFSET_FROM_CENTER_CM,
+                                       static_cast<double>(RobotConstants::PICK_MIN_CM),
+                                       static_cast<double>(RobotConstants::PICK_MAX_CM));
                         armActionStartedSec_ = nowSec;
                         stage_               = MissionStage::WAITING_ARM_PICKUP;
                         step.drive           = {};

@@ -378,7 +378,9 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         {
             const std::string act         = jsonString(body, "action").value_or("");
             const auto        lc          = rt.mission.liveCameraPaper(rt.currentTimeSec);
-            const double      defaultDist = lc.valid ? std::clamp(lc.xCm, 10.0, 21.0) : rt.mission.visualPickDistCm();
+            const double      defaultDist = lc.valid ? std::clamp(lc.xCm, static_cast<double>(RobotConstants::PICK_MIN_CM),
+                                                                  static_cast<double>(RobotConstants::PICK_MAX_CM))
+                                                     : rt.mission.visualPickDistCm();
             const double      distCm      = std::clamp(jsonNumber(body, "distCm").value_or(defaultDist), 8.0, 25.0);
             const int16_t     distMm      = static_cast<int16_t>(std::lround(distCm * 10.0));
 
@@ -666,7 +668,10 @@ int main(int argc, char** argv)
                     const NetArmAction udpAction =
                         (task.action == ArmActionType::PICK_UP) ? NetArmAction::Pick : NetArmAction::Drop;
                     const int16_t distMm =
-                        static_cast<int16_t>(std::lround(std::clamp(task.targetDistFromUsCm, 10.0, 21.0) * 10.0));
+                        static_cast<int16_t>(std::lround(std::clamp(task.targetDistFromUsCm,
+                                                                    static_cast<double>(RobotConstants::PICK_MIN_CM),
+                                                                    static_cast<double>(RobotConstants::PICK_MAX_CM)) *
+                                                         10.0));
 
                     if (task.taskId != rt.hwArmTaskId)
                     {

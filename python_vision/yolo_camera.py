@@ -13,6 +13,8 @@ import requests
 import torch
 from ultralytics import YOLO
 
+import robot_constants
+
 CAMERA_URL_ENV = "ROBOT_CAMERA_URL"  # e.g. http://<camera-ip>/stream
 DEFAULT_MISSION_URL = "http://127.0.0.1:8080/api/vision/paper"
 MODEL_PATH = Path(__file__).resolve().parent / "best.pt"
@@ -421,8 +423,18 @@ def main() -> int:
     parser.add_argument("--mission-url", default=DEFAULT_MISSION_URL, help="PC Mission Control vision API URL")
     parser.add_argument("--no-post", action="store_true", help="Disable POSTing detections to PC Mission Control")
     parser.add_argument("--post-interval", type=float, default=0.06, help="Minimum seconds between Mission Control POSTs")
-    parser.add_argument("--us-offset-cm", type=float, default=12.5, help="Front ultrasonic offset ahead of robot center (cm)")
-    parser.add_argument("--grab-radius-cm", type=float, default=25.0, help="Pickup zone radius from front ultrasonic (cm)")
+    parser.add_argument(
+        "--us-offset-cm",
+        type=float,
+        default=robot_constants.US_OFFSET_FROM_CENTER_CM,
+        help="Front ultrasonic offset ahead of robot center (cm)",
+    )
+    parser.add_argument(
+        "--grab-radius-cm",
+        type=float,
+        default=robot_constants.VISION_GRAB_RADIUS_CM,
+        help="Pickup zone radius from front ultrasonic (cm)",
+    )
     parser.add_argument("--min-calib-pts", type=int, default=MIN_CALIB_POINTS, help="Minimum calibration points required to save (default 8, unlimited max)")
     parser.add_argument("--calib-file", default=str(CALIB_FILE_PATH), help="Path to JSON calibration file")
     parser.add_argument("--calibrate", action="store_true", help="Start directly in interactive calibration mode")

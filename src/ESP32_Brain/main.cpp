@@ -273,7 +273,8 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         case NetArmAction::Pick:
         {
             // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
-            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 18.5f;
+            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f)
+                                                     : RobotConstants::PICK_TARGET_CM;
             const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
             if (heightCm > 0.0f)
             {

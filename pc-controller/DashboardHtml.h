@@ -664,6 +664,8 @@ function drawScene() {
 }
 requestAnimationFrame(drawScene);
 
+let pickDistSynced = false;
+
 async function pollState() {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 400);
@@ -762,6 +764,14 @@ function updateHud(s) {
   }
 
   document.getElementById('alignStatTxt').textContent = s.visualPickStatus || 'Idle';
+
+  // Take the pick distance from the server once, so that pushTuning() (sent by any
+  // tuning control) does not overwrite it with the slider's HTML default.
+  if (!pickDistSynced && typeof s.visualPickDistCm === 'number') {
+    document.getElementById('pickDistRange').value = s.visualPickDistCm;
+    document.getElementById('pickDistVal').textContent = s.visualPickDistCm.toFixed(1) + ' cm';
+    pickDistSynced = true;
+  }
 
   const armHwNames = ['IDLE', 'BUSY (Moving)', 'DONE_OK', 'DONE_FAIL'];
   const armHwEl = document.getElementById('armHwTxt');

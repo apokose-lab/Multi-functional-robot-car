@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <RobotProtocol.h>
 #include <MotionPins.h>
+#include <RobotConstants.h>
 
 /**
  * @file ServoArm.h
@@ -34,18 +35,18 @@
 struct ArmGeometryConfig
 {
     // Physical link lengths (pivot-to-pivot straight-line distances, in cm)
-    float l1Cm = 9.8f;  // J1 pivot to J2 pivot (98 mm)
-    float l2Cm = 7.0f;  // J2 pivot to J3 pivot (70 mm)
-    float l3Cm = 12.0f; // J3 pivot to gripper grasping center (120 mm)
+    float l1Cm = RobotConstants::ARM_L1_CM; // J1 pivot to J2 pivot
+    float l2Cm = RobotConstants::ARM_L2_CM; // J2 pivot to J3 pivot
+    float l3Cm = RobotConstants::ARM_L3_CM; // J3 pivot to gripper grasping center
 
     // Mounting offsets relative to ground and front ultrasonic sensor (in cm)
-    float zBaseCm   = 7.2f; // Height from floor up to J1 pivot axis (72 mm)
-    float xOffsetCm = 5.0f; // Horizontal offset from J1 pivot to front US face (J1 is 5 cm behind US)
+    float zBaseCm   = RobotConstants::ARM_BASE_HEIGHT_CM;      // Height from floor up to J1 pivot axis
+    float xOffsetCm = RobotConstants::ARM_X_OFFSET_FROM_US_CM; // Horizontal offset from J1 pivot to front US face
                             // Formula: x_from_J1 = sensorDistanceCm + xOffsetCm
                             // (+value if front US is ahead of J1, -value if behind)
 
     // Default grasping target parameters
-    float defaultPickHeightCm = 3.0f;   // Default object grasp height above floor when height <= 0 (30 mm)
+    float defaultPickHeightCm = RobotConstants::PICK_HEIGHT_CM; // Grasp height above floor when height <= 0
     float approachFromVertDeg = 30.0f;  // Gripper pitch angle away from vertical downward (0 = straight down)
                                         // Physical angle from +X horizontal: phi = -90 + approachFromVertDeg (-60 deg)
     float pitchSearchWindowDeg = 25.0f; // Fallback +/- pitch search window if exact angle exceeds a joint limit

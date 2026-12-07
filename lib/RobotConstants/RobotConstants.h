@@ -18,9 +18,47 @@ constexpr float CHASSIS_WIDTH_MM  = 200.0f; // left to right
 constexpr float CENTER_TO_FRONT_US_MM = 125.0f;
 constexpr float CENTER_TO_FRONT_US_CM = CENTER_TO_FRONT_US_MM / 10.0f;
 
-// Arm pick-up reach, measured from the front ultrasonic sensor.
+// Arm pick-up reach, measured from the front ultrasonic sensor. No longer read by the
+// pick path; PICK_MIN_CM / PICK_MAX_CM below are the limits in use.
 constexpr float ARM_REACH_MIN_CM = 10.0f;
 constexpr float ARM_REACH_MAX_CM = 21.0f;
+
+// ---------------------------------------------------------------------------
+// Pick geometry. One source for ServoArm (Motion), the Brain arm hook, the PC
+// mission and python_vision/robot_constants.py (mirrored; a unittest checks it).
+// Lengths in cm. Measured values recorded in REVIEW_TASKS.md, Answers -> T-P0.
+// ---------------------------------------------------------------------------
+
+// Arm links, pivot to pivot.
+constexpr float ARM_L1_CM = 9.8f;  // J1 -> J2
+constexpr float ARM_L2_CM = 7.0f;  // J2 -> J3
+constexpr float ARM_L3_CM = 12.0f; // J3 -> gripper grasp centre
+
+constexpr float ARM_BASE_HEIGHT_CM = 7.2f; // floor -> J1 axis
+// Horizontal J1 axis -> front US sensor face; J1 is behind the sensor, so
+// x_from_J1 = distanceFromSensorCm + ARM_X_OFFSET_FROM_US_CM.
+constexpr float ARM_X_OFFSET_FROM_US_CM = 5.0f;
+// J1 axis from the robot centreline, +right. Not measured; the code assumes the
+// arm is on the centreline.
+constexpr float ARM_LATERAL_OFFSET_CM = 0.0f;
+
+// Robot centre -> front US sensor (same value as CENTER_TO_FRONT_US_CM).
+constexpr float US_OFFSET_FROM_CENTER_CM = CENTER_TO_FRONT_US_CM;
+
+// Paper-ball diameter: not measured yet, so there is no constant for it.
+
+// Grasp height above the floor used when a pick command carries no height.
+constexpr float PICK_HEIGHT_CM = 3.0f;
+
+// Pick distance from the front US sensor: the alignment target and the range a
+// pick command may use.
+constexpr float PICK_TARGET_CM = 18.5f;
+constexpr float PICK_MIN_CM    = 10.0f;
+constexpr float PICK_MAX_CM    = 21.0f;
+
+// python_vision overlay only: detections within this radius of the sensor are
+// drawn as "in grab zone".
+constexpr float VISION_GRAB_RADIUS_CM = 25.0f;
 
 // Wheel RPM that corresponds to a full-scale (255) drive command in the PID modes.
 constexpr float WHEEL_MAX_RPM = 110.0f;

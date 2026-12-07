@@ -53,7 +53,7 @@ struct ArmTaskInfo
     double targetForwardMm = 230.0;
     double targetLeftMm    = 0.0;
     // Exact distance from front ultrasonic sensor face (cm) for ServoArm::cmdPick/cmdDrop
-    double targetDistFromUsCm = 18.5;
+    double targetDistFromUsCm = RobotConstants::PICK_TARGET_CM;
 };
 
 struct LiveCameraPaper
@@ -140,9 +140,9 @@ public:
 
     void setVisualPickDistCm(double cm)
     {
-        visualPickDistCm_ = std::clamp(cm, 12.0, static_cast<double>(RobotConstants::ARM_REACH_MAX_CM));
+        visualPickDistCm_ = std::clamp(cm, 12.0, static_cast<double>(RobotConstants::PICK_MAX_CM));
         // Keep SLAM stand-off synced (distance is measured from the front US sensor)
-        armStandOffMm_ = std::clamp((visualPickDistCm_ + RobotConstants::CENTER_TO_FRONT_US_CM) * 10.0, 150.0, 400.0);
+        armStandOffMm_ = std::clamp((visualPickDistCm_ + RobotConstants::US_OFFSET_FROM_CENTER_CM) * 10.0, 150.0, 400.0);
     }
     double             visualPickDistCm() const { return visualPickDistCm_; }
     const std::string& visualPickStatus() const { return visualPickStatus_; }
@@ -167,13 +167,13 @@ private:
     Vec2            homeBase_{0.0, 0.0};
     CameraFovConfig camCfg_{};
     double          armStandOffMm_    = 230.0; // Distance from robot center to paper grab point
-    double          visualPickDistCm_ = 18.5;  // Target visual-servo pickup distance from front US sensor (cm)
+    double          visualPickDistCm_ = RobotConstants::PICK_TARGET_CM; // Visual-servo pickup distance from front US sensor (cm)
     double          baseDropRadiusMm_ = 290.0; // Papers inside base zone are ignored by camera
     bool            autoSimArm_ = true; // Default ON so missions can be tested without the arm; uncheck when the real arm is connected
     bool            standaloneVisualPick_ = false;
     bool            visualYawAligned_     = false;
     double          visualSettleStartSec_ = -1.0;
-    double          visualFilteredXCm_    = 18.5;
+    double          visualFilteredXCm_    = RobotConstants::PICK_TARGET_CM;
     double          visualFilteredYCm_    = 0.0;
     LiveCameraPaper liveCam_{};
     std::string     visualPickStatus_ = "Idle";
