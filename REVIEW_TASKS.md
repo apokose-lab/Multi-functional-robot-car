@@ -48,6 +48,8 @@ Tasks marked `[ASK]` need an answer from the human before you start. Tasks marke
 - [ ] T3.8 Move the HTTP route handling out of `main()` in `pc-controller/main.cpp` into its own function/file. Behaviour unchanged.
 - [ ] T3.9 Non-Windows builds of `pc-controller`: networking is silently compiled out. Keep the Windows code as is; no POSIX implementation and no `#error`. On non-Windows the program must still build and run `--glass-test`/`--headless-test`, and print at start-up: "UDP/HTTP networking is only supported on Windows". README states that the target platform is Windows.
 
+- [ ] T3.10 Make `--headless-test` platform-independent (tie-break or `std::stable_sort` for the `std::sort` in `CoreSlamNav.cpp`, and `-ffp-contract=off` if needed).
+
 ## Phase 4 — Presentation
 
 - [ ] T4.1 Add `.clang-format` (4-space indent, Allman braces, 120 columns — matches the Brain code) and `.editorconfig`; format all C/C++ under `src/`, `lib/`, `pc-controller/` in ONE separate commit with no other changes.
@@ -75,6 +77,12 @@ Toolchain: PlatformIO Core 6.2.0, espressif32 8.0.0, raspberrypi platform 1.20.0
 | Python | `python3 -m py_compile python_vision/yolo_camera.py` | OK | — |
 
 The firmware warning count is from the PlatformIO default flags (no `-Wall`).
+
+Note on `--headless-test`: according to the human, the unchanged code passes on Linux/GCC (100 % coverage, 4 papers). The macOS failure is most likely a platform difference (non-stable `std::sort` near `CoreSlamNav.cpp:573`, FMA contraction on Apple clang arm64). An ASan/UBSan build and an `-O0` build on macOS give the same output, so undefined behaviour is unlikely. Rule 5 on this Mac until T3.10 is done:
+- `--glass-test` must always pass.
+- `--headless-test` output is compared with the baseline Mac output above. Tasks not expected to change behaviour must keep it identical.
+- A task that intentionally changes code used by the PC may change it; the before/after difference is recorded and work continues.
+The final check is done by the human on Windows.
 
 ## Answers (2026-12-07)
 
