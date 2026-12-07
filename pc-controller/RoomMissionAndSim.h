@@ -109,6 +109,9 @@ public:
     // Friend's 4-DOF Robotic Arm Integration API hooks
     ArmTaskInfo currentArmTask() const { return activeArmTask_; }
     bool        completeArmTask(uint32_t taskId, bool success);
+    // Drops a pick task whose distance is outside the pick range and returns to visual
+    // alignment (re-approach). Not counted as a failed attempt.
+    bool rejectArmTask(uint32_t taskId, const std::string& reason);
 
     // Main 20-40Hz update tick
     struct MissionStep
@@ -138,11 +141,14 @@ public:
     void   setArmStandOffMm(double mm) { armStandOffMm_ = std::clamp(mm, 150.0, 400.0); }
     double armStandOffMm() const { return armStandOffMm_; }
 
-    void setVisualPickDistCm(double cm)
+    // Returns false (and changes nothing) when cm is outside [PICK_MIN_CM, PICK_MAX_CM].
+    bool setVisualPickDistCm(double cm)
     {
-        visualPickDistCm_ = std::clamp(cm, 12.0, static_cast<double>(RobotConstants::PICK_MAX_CM));
+        if (!RobotConstants::isPickDistanceInRange(static_cast<float>(cm))) return false;
+        visualPickDistCm_ = cm;
         // Keep SLAM stand-off synced (distance is measured from the front US sensor)
         armStandOffMm_ = std::clamp((visualPickDistCm_ + RobotConstants::US_OFFSET_FROM_CENTER_CM) * 10.0, 150.0, 400.0);
+        return true;
     }
     double             visualPickDistCm() const { return visualPickDistCm_; }
     const std::string& visualPickStatus() const { return visualPickStatus_; }

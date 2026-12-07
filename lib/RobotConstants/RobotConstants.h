@@ -58,6 +58,12 @@ constexpr float PICK_TARGET_CM = 14.0f;
 constexpr float PICK_MIN_CM    = 8.0f;
 constexpr float PICK_MAX_CM    = 19.0f;
 
+// Pick distances outside this range are rejected (not clamped) by the PC and the Brain.
+constexpr bool isPickDistanceInRange(float distanceCm)
+{
+    return distanceCm >= PICK_MIN_CM && distanceCm <= PICK_MAX_CM;
+}
+
 // Robot centre -> paper when the robot stands at the pick target; the map-based
 // approach stops this far from the paper.
 constexpr float PICK_STAND_OFF_MM = (PICK_TARGET_CM + US_OFFSET_FROM_CENTER_CM) * 10.0f;

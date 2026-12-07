@@ -195,7 +195,7 @@ inline constexpr const char* DASHBOARD_HTML = R"HTML(<!DOCTYPE html>
       Auto-simulate arm (OFF automatically in Real Robot mode)
     </label>
     <div class="stat-line"><span>Pick Distance (from US):</span><b id="pickDistVal">14.0 cm</b></div>
-    <input type="range" id="pickDistRange" min="12.0" max="21.0" step="0.5" value="14.0" oninput="pushTuning()">
+    <input type="range" id="pickDistRange" min="8.0" max="19.0" step="0.5" value="14.0" oninput="pushTuning()">
     <div class="stat-line"><span>Camera Max Range:</span><b id="camDistVal">1150 mm</b></div>
     <input type="range" id="camDistRange" min="500" max="2200" step="50" value="1150" oninput="pushTuning()">
 
@@ -768,7 +768,10 @@ function updateHud(s) {
   // Take the pick distance from the server once, so that pushTuning() (sent by any
   // tuning control) does not overwrite it with the slider's HTML default.
   if (!pickDistSynced && typeof s.visualPickDistCm === 'number') {
-    document.getElementById('pickDistRange').value = s.visualPickDistCm;
+    const pickRange = document.getElementById('pickDistRange');
+    if (typeof s.pickMinCm === 'number') pickRange.min = s.pickMinCm;
+    if (typeof s.pickMaxCm === 'number') pickRange.max = s.pickMaxCm;
+    pickRange.value = s.visualPickDistCm;
     document.getElementById('pickDistVal').textContent = s.visualPickDistCm.toFixed(1) + ' cm';
     pickDistSynced = true;
   }

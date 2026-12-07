@@ -95,6 +95,16 @@ static void test_stand_off_is_derived_from_the_pick_target()
                             RobotConstants::PICK_STAND_OFF_MM);
 }
 
+static void test_pick_range_check_is_inclusive_and_rejects_outside()
+{
+    TEST_ASSERT_TRUE(RobotConstants::isPickDistanceInRange(RobotConstants::PICK_MIN_CM));
+    TEST_ASSERT_TRUE(RobotConstants::isPickDistanceInRange(RobotConstants::PICK_MAX_CM));
+    TEST_ASSERT_TRUE(RobotConstants::isPickDistanceInRange(RobotConstants::PICK_TARGET_CM));
+    TEST_ASSERT_FALSE(RobotConstants::isPickDistanceInRange(RobotConstants::PICK_MIN_CM - 0.01f));
+    TEST_ASSERT_FALSE(RobotConstants::isPickDistanceInRange(RobotConstants::PICK_MAX_CM + 0.01f));
+    TEST_ASSERT_FALSE(RobotConstants::isPickDistanceInRange(25.0f)); // old arm_direct clamp limit
+}
+
 static void test_default_height_is_used_when_height_is_not_positive()
 {
     const ArmIKSolution a = ArmKinematics::solve(kConfig, kLimits, 14.0f, -1.0f);
@@ -113,6 +123,7 @@ int main()
     RUN_TEST(test_reachable_range_at_pick_heights);
     RUN_TEST(test_pick_range_has_margin_inside_the_reach);
     RUN_TEST(test_stand_off_is_derived_from_the_pick_target);
+    RUN_TEST(test_pick_range_check_is_inclusive_and_rejects_outside);
     RUN_TEST(test_default_height_is_used_when_height_is_not_positive);
     return UNITY_END();
 }

@@ -231,7 +231,9 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
            << ",\"armStatus\":" << static_cast<int>(esp.armStatus) << ",\"sec\":[" << esp.sectorMm[0] << ","
            << esp.sectorMm[1] << "," << esp.sectorMm[2] << "," << esp.sectorMm[3] << "," << esp.sectorMm[4] << "]}"
            << ",\"autoSimArm\":" << (rt.mission.autoSimulateArm() ? "true" : "false")
-           << ",\"visualPickDistCm\":" << rt.mission.visualPickDistCm() << ",\"visualPickStatus\":\""
+           << ",\"visualPickDistCm\":" << rt.mission.visualPickDistCm()
+           << ",\"pickMinCm\":" << RobotConstants::PICK_MIN_CM << ",\"pickMaxCm\":" << RobotConstants::PICK_MAX_CM
+           << ",\"visualPickStatus\":\""
            << rt.mission.visualPickStatus() << "\""
            << ",\"liveCam\":";
         const auto lc = rt.mission.liveCameraPaper(rt.currentTimeSec);
@@ -378,11 +380,19 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
         {
             const std::string act         = jsonString(body, "action").value_or("");
             const auto        lc          = rt.mission.liveCameraPaper(rt.currentTimeSec);
-            const double      defaultDist = lc.valid ? std::clamp(lc.xCm, static_cast<double>(RobotConstants::PICK_MIN_CM),
-                                                                  static_cast<double>(RobotConstants::PICK_MAX_CM))
-                                                     : rt.mission.visualPickDistCm();
-            const double      distCm      = std::clamp(jsonNumber(body, "distCm").value_or(defaultDist), 8.0, 25.0);
+            const double      defaultDist = lc.valid ? lc.xCm : rt.mission.visualPickDistCm();
+            const double      distCm      = jsonNumber(body, "distCm").value_or(defaultDist);
             const int16_t     distMm      = static_cast<int16_t>(std::lround(distCm * 10.0));
+
+            // Out-of-range pick/drop distances are rejected, not clamped.
+            if ((act == "pick" || act == "drop") && !RobotConstants::isPickDistanceInRange(static_cast<float>(distCm)))
+            {
+                status = 400;
+                std::ostringstream err;
+                err << "{\"ok\":false,\"error\":\"distCm " << distCm << " outside pick range "
+                    << RobotConstants::PICK_MIN_CM << ".." << RobotConstants::PICK_MAX_CM << "\"}";
+                return err.str();
+            }
 
             rt.mission.stopImmediate();
             rt.activePath.clear();
@@ -480,7 +490,14 @@ std::string handleHttpRequest(SystemRuntime& rt, EspUdpClient& udp, const std::s
             if (auto v = jsonNumber(body, "lidarOffsetDeg")) rt.lidarOffsetDeg = *v;
             if (auto v = jsonBool(body, "autoSimArm")) rt.mission.setAutoSimulateArm(*v);
             if (auto v = jsonNumber(body, "armStandOffMm")) rt.mission.setArmStandOffMm(*v);
-            if (auto v = jsonNumber(body, "visualPickDistCm")) rt.mission.setVisualPickDistCm(*v);
+            if (auto v = jsonNumber(body, "visualPickDistCm"))
+            {
+                if (!rt.mission.setVisualPickDistCm(*v))
+                {
+                    status = 400;
+                    return "{\"ok\":false,\"error\":\"visualPickDistCm outside pick range\"}";
+                }
+            }
             if (auto v = jsonNumber(body, "camMaxMm")) rt.mission.cameraConfig().maxDistMm = *v;
         }
 
@@ -667,13 +684,15 @@ int main(int argc, char** argv)
                 {
                     const NetArmAction udpAction =
                         (task.action == ArmActionType::PICK_UP) ? NetArmAction::Pick : NetArmAction::Drop;
-                    const int16_t distMm =
-                        static_cast<int16_t>(std::lround(std::clamp(task.targetDistFromUsCm,
-                                                                    static_cast<double>(RobotConstants::PICK_MIN_CM),
-                                                                    static_cast<double>(RobotConstants::PICK_MAX_CM)) *
-                                                         10.0));
+                    const int16_t distMm = static_cast<int16_t>(std::lround(task.targetDistFromUsCm * 10.0));
 
-                    if (task.taskId != rt.hwArmTaskId)
+                    if (task.action == ArmActionType::PICK_UP &&
+                        !RobotConstants::isPickDistanceInRange(static_cast<float>(task.targetDistFromUsCm)))
+                    {
+                        // Rejected, not clamped: back to alignment instead of sending the pick.
+                        rt.mission.rejectArmTask(task.taskId, "Pick distance outside pick range, re-aligning");
+                    }
+                    else if (task.taskId != rt.hwArmTaskId)
                     {
                         udp.sendArmCommand(udpAction, distMm, 0);
                         rt.hwArmTaskId       = task.taskId;

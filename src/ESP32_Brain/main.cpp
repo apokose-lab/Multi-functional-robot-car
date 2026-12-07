@@ -273,9 +273,18 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         case NetArmAction::Pick:
         {
             // Camera-measured distance from the front ultrasonic sensor and optional height, both in mm
-            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f)
-                                                     : RobotConstants::PICK_TARGET_CM;
+            const float distCm   = (cmd.armDistanceMm > 0) ? cmd.armDistanceMm * 0.1f : RobotConstants::PICK_TARGET_CM;
             const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
+            if (!RobotConstants::isPickDistanceInRange(distCm))
+            {
+                // Rejected, not clamped: report failure without moving the arm.
+                armStatus   = NetArmStatus::DoneFail;
+                currentMode = MODE_STOPPED;
+                Serial.printf(">>> ARM PICK rejected: dist=%.1fcm outside %.1f..%.1fcm\n", static_cast<double>(distCm),
+                              static_cast<double>(RobotConstants::PICK_MIN_CM),
+                              static_cast<double>(RobotConstants::PICK_MAX_CM));
+                break;
+            }
             if (heightCm > 0.0f)
             {
                 wheels.armPickAt(distCm, heightCm);
@@ -290,7 +299,8 @@ static void startArmHook(const NetCommandPacket& cmd, unsigned long now)
         }
         case NetArmAction::Drop:
         {
-            const float distCm   = (cmd.armDistanceMm > 0) ? constrain(cmd.armDistanceMm * 0.1f, 8.0f, 30.0f) : 16.0f;
+            // No clamp: ServoArm's IK rejects unreachable drop targets.
+            const float distCm   = (cmd.armDistanceMm > 0) ? cmd.armDistanceMm * 0.1f : 16.0f;
             const float heightCm = (cmd.armHeightMm > 0) ? constrain(cmd.armHeightMm * 0.1f, 1.0f, 15.0f) : -1.0f;
             if (heightCm > 0.0f)
             {

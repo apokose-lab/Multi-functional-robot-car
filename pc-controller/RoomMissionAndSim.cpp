@@ -306,10 +306,18 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
     const double settledSec = nowSec - visualSettleStartSec_;
     if (settledSec >= SETTLE_REQ_SEC)
     {
-        outReadyToPick = true;
-        // Clamp final pick distance to the pick range [PICK_MIN_CM..PICK_MAX_CM]
-        outLockedDistCm = std::clamp(xCm, static_cast<double>(RobotConstants::PICK_MIN_CM),
-                                     static_cast<double>(RobotConstants::PICK_MAX_CM));
+        // Out-of-range distances are rejected, not clamped: keep aligning instead of picking.
+        if (!RobotConstants::isPickDistanceInRange(static_cast<float>(xCm)))
+        {
+            visualSettleStartSec_ = -1.0;
+            visualYawAligned_     = false;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "x=%.1fcm outside pick range, re-aligning", xCm);
+            visualPickStatus_ = buf;
+            return {};
+        }
+        outReadyToPick  = true;
+        outLockedDistCm = xCm;
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Aligned! Sending Arm PICK (%.1fcm)", outLockedDistCm);
         visualPickStatus_ = buf;
@@ -320,6 +328,19 @@ DriveCmd RoomCoverageMission::computeVisualAlignStep(const MotionTuning& tuning,
     std::snprintf(buf, sizeof(buf), "Settling %.2fs (x=%.1fcm, y=%+.1fcm)", settledSec, xCm, yCm);
     visualPickStatus_ = buf;
     return {};
+}
+
+bool RoomCoverageMission::rejectArmTask(uint32_t taskId, const std::string& reason)
+{
+    if (stage_ != MissionStage::WAITING_ARM_PICKUP || activeArmTask_.action != ArmActionType::PICK_UP) return false;
+    if (taskId != 0 && taskId != activeArmTask_.taskId) return false;
+
+    activeArmTask_        = {};
+    visualYawAligned_     = false;
+    visualSettleStartSec_ = -1.0;
+    visualPickStatus_     = reason;
+    stage_ = standaloneVisualPick_ ? MissionStage::VISUAL_PICK_TEST : MissionStage::APPROACHING_PAPER;
+    return true;
 }
 
 bool RoomCoverageMission::completeArmTask(uint32_t taskId, bool success)
@@ -905,23 +926,35 @@ RoomCoverageMission::MissionStep RoomCoverageMission::planStep(const FastSlam2D&
                     if (navRes.arrived)
                     {
                         // Compute exact body-frame coordinates of the paper for the 4-DOF arm
-                        const double dx                = paperPos.x - pose.x;
-                        const double dy                = paperPos.y - pose.y;
-                        const double c                 = std::cos(pose.yaw);
-                        const double s                 = std::sin(pose.yaw);
-                        const double fwdMm             = c * dx + s * dy;
-                        activeArmTask_.taskId          = nextArmTaskId_++;
-                        activeArmTask_.action          = ArmActionType::PICK_UP;
-                        activeArmTask_.paperId         = papers_[activePaperIdx_].id;
-                        activeArmTask_.targetForwardMm = fwdMm;
-                        activeArmTask_.targetLeftMm    = -s * dx + c * dy;
-                        activeArmTask_.targetDistFromUsCm =
-                            std::clamp((fwdMm * 0.1) - RobotConstants::US_OFFSET_FROM_CENTER_CM,
-                                       static_cast<double>(RobotConstants::PICK_MIN_CM),
-                                       static_cast<double>(RobotConstants::PICK_MAX_CM));
-                        armActionStartedSec_ = nowSec;
-                        stage_               = MissionStage::WAITING_ARM_PICKUP;
-                        step.drive           = {};
+                        const double dx     = paperPos.x - pose.x;
+                        const double dy     = paperPos.y - pose.y;
+                        const double c      = std::cos(pose.yaw);
+                        const double s      = std::sin(pose.yaw);
+                        const double fwdMm  = c * dx + s * dy;
+                        const double distCm = (fwdMm * 0.1) - RobotConstants::US_OFFSET_FROM_CENTER_CM;
+                        if (!RobotConstants::isPickDistanceInRange(static_cast<float>(distCm)))
+                        {
+                            // Rejected, not clamped. This path has no visual alignment to return
+                            // to, so it counts as a failed attempt (T-P5 replaces this path).
+                            auto& paper = papers_[activePaperIdx_];
+                            ++paper.failCount;
+                            paper.state       = (paper.failCount >= 2) ? PaperState::SKIPPED : PaperState::PENDING;
+                            activePaperIdx_   = -1;
+                            visualPickStatus_ = "Map pick distance outside pick range -> searching";
+                            stage_            = MissionStage::SEARCHING_ROOM;
+                        }
+                        else
+                        {
+                            activeArmTask_.taskId             = nextArmTaskId_++;
+                            activeArmTask_.action             = ArmActionType::PICK_UP;
+                            activeArmTask_.paperId            = papers_[activePaperIdx_].id;
+                            activeArmTask_.targetForwardMm    = fwdMm;
+                            activeArmTask_.targetLeftMm       = -s * dx + c * dy;
+                            activeArmTask_.targetDistFromUsCm = distCm;
+                            armActionStartedSec_              = nowSec;
+                            stage_                            = MissionStage::WAITING_ARM_PICKUP;
+                        }
+                        step.drive = {};
                     }
                     else
                     {
